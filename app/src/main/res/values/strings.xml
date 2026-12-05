@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dafater</string>
+    <string name="developer_name" translatable="false">Khereba1</string>
+    <string name="developer_label">Developer</string>
+    <string name="library_title">My Notebooks</string>
+    <string name="new_notebook">New Notebook</string>
+    <string name="import_pdf">Import PDF</string>
+    <string name="search_hint">Search notebooks…</string>
+    <string name="empty_library">No notebooks yet. Create one or import a PDF.</string>
+    <string name="notebook_title_hint">Notebook title</string>
+    <string name="choose_template">Paper Template</string>
+    <string name="create">Create</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="delete">Delete</string>
+    <string name="delete_notebook_q">Delete this notebook permanently?</string>
+    <string name="tpl_blank">Blank</string>
+    <string name="tpl_ruled">Ruled</string>
+    <string name="tpl_grid">Grid</string>
+    <string name="tpl_dotted">Dotted</string>
+    <string name="tpl_cornell">Cornell</string>
+    <string name="pages_count">%1$d pages</string>
+    <string name="mode_draw_one_finger">1-Finger Draw (2-Finger Pan)</string>
+    <string name="mode_read_pan">Read &amp; Pan Mode</string>
+    <string name="wrist_guard_hint">Rest your palm here</string>
+    <string name="add_page">Add Page</string>
+    <string name="clear_page">Clear Page</string>
+    <string name="clear_page_q">Clear all strokes on this page?</string>
+    <string name="export_success">PDF exported successfully</string>
+    <string name="export_failed">Failed to export PDF</string>
+    <string name="import_failed">Could not open PDF file</string>
+    <string name="min_one_page">Notebook must have at least one page</string>
+    <string name="settings_title">Settings</string>
+    <string name="language_label">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_arabic">العربية</string>
+    <string name="lang_english">English</string>
+    <string name="error_log">Error log</string>
+    <string name="clear_log">Clear log</string>
+    <string name="log_empty">The log is empty.</string>
+</resources>

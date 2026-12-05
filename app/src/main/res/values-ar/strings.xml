@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">دفاتر</string>
+    <string name="developer_label">المطوّر</string>
+    <string name="library_title">دفاتري</string>
+    <string name="new_notebook">دفتر جديد</string>
+    <string name="import_pdf">استيراد PDF</string>
+    <string name="search_hint">ابحث في دفاترك…</string>
+    <string name="empty_library">مفيش دفاتر لسه. أنشئ دفتر جديد أو استورد ملف PDF.</string>
+    <string name="notebook_title_hint">اسم الدفتر</string>
+    <string name="choose_template">قالب الورق</string>
+    <string name="create">إنشاء</string>
+    <string name="cancel">إلغاء</string>
+    <string name="close">إغلاق</string>
+    <string name="delete">حذف</string>
+    <string name="delete_notebook_q">متأكد إنك عاوز تحذف الدفتر ده نهائيًا؟</string>
+    <string name="tpl_blank">فاضي</string>
+    <string name="tpl_ruled">مسطّر</string>
+    <string name="tpl_grid">مربعات</string>
+    <string name="tpl_dotted">منقّط</string>
+    <string name="tpl_cornell">كورنيل</string>
+    <string name="pages_count">%1$d صفحة</string>
+    <string name="mode_draw_one_finger">كتابة بإصبع (وتحريك بإصبعين)</string>
+    <string name="mode_read_pan">وضع القراءة والتقليب</string>
+    <string name="wrist_guard_hint">اسند إيدك هنا براحتك</string>
+    <string name="add_page">إضافة صفحة</string>
+    <string name="clear_page">مسح الصفحة</string>
+    <string name="clear_page_q">مسح كل الكتابة على الصفحة دي؟</string>
+    <string name="export_success">تم تصدير ملف الـ PDF بنجاح</string>
+    <string name="export_failed">حصل خطأ أثناء تصدير الـ PDF</string>
+    <string name="import_failed">مقدرتش أفتح ملف الـ PDF ده</string>
+    <string name="min_one_page">الدفتر لازم يكون فيه صفحة واحدة على الأقل</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="language_label">اللغة</string>
+    <string name="lang_system">النظام</string>
+    <string name="lang_arabic">العربية</string>
+    <string name="lang_english">English</string>
+    <string name="error_log">سجل الأخطاء</string>
+    <string name="clear_log">مسح السجل</string>
+    <string name="log_empty">السجل فاضي.</string>
+</resources>

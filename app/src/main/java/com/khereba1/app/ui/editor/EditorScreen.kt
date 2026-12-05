@@ -41,22 +41,22 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 private val PenColors = listOf(
-    0xFF111827L, // Ink Black
-    0xFF1D4ED8L, // Royal Blue
-    0xFFDC2626L, // Crimson Red
-    0xFF0F766EL, // Deep Teal
-    0xFF7C3AEDL, // Violet
-    0xFFD97706L, // Amber
-    0xFF059669L, // Emerald
-    0xFFFFFFFFL  // White (great on dark PDFs)
+    0xFF111827L,
+    0xFF1D4ED8L,
+    0xFFDC2626L,
+    0xFF0F766EL,
+    0xFF7C3AEDL,
+    0xFFD97706L,
+    0xFF059669L,
+    0xFFFFFFFFL
 )
 
 private val HighlightColors = listOf(
-    0xFFFACC15L, // Yellow
-    0xFF4ADE80L, // Green
-    0xFF38BDF8L, // Sky
-    0xFFF472B6L, // Pink
-    0xFFFB923CL  // Orange
+    0xFFFACC15L,
+    0xFF4ADE80L,
+    0xFF38BDF8L,
+    0xFFF472B6L,
+    0xFFFB923CL
 )
 
 @Composable
@@ -67,6 +67,7 @@ fun EditorScreen(
     onExportPdf: (Notebook) -> Unit
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
     var notebook by remember { mutableStateOf(initialNotebook) }
@@ -74,7 +75,6 @@ fun EditorScreen(
         mutableIntStateOf(initialNotebook.lastPageIndex.coerceIn(0, (initialNotebook.pages.size - 1).coerceAtLeast(0)))
     }
 
-    // Active tool & options
     var tool by remember { mutableStateOf(ToolType.PEN) }
     var shapeKind by remember { mutableStateOf(ShapeKind.LINE) }
     var penColor by remember { mutableLongStateOf(PenColors.first()) }
@@ -82,14 +82,12 @@ fun EditorScreen(
     var widthPx by remember { mutableFloatStateOf(5.5f) }
     var eraserHlOnly by remember { mutableStateOf(false) }
 
-    // Modes
     var oneFingerDraw by remember { mutableStateOf(true) }
     var wristGuardEnabled by remember { mutableStateOf(false) }
-    var wristGuardHeightDp by remember { mutableFloatStateOf(155f) }
+    var wristGuardHeightDp by remember { mutableFloatStateOf(160f) }
     var pdfDarkMode by remember { mutableStateOf(false) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
 
-    // Collapsible UI state
     var uiVisible by remember { mutableStateOf(true) }
     var showStyleTray by remember { mutableStateOf(false) }
     var showPageStrip by remember { mutableStateOf(false) }
@@ -99,11 +97,9 @@ fun EditorScreen(
     var pendingTextPos by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var selectedCount by remember { mutableIntStateOf(0) }
 
-    // Floating dock drag offset
     var dockOffsetX by remember { mutableFloatStateOf(0f) }
     var dockOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Undo / Redo per page
     var history by remember { mutableStateOf<List<PageStrokesFile>>(listOf(PageStrokesFile())) }
     var historyPos by remember { mutableIntStateOf(0) }
 
@@ -146,13 +142,14 @@ fun EditorScreen(
 
     val activeColor = if (tool == ToolType.HIGHLIGHTER) hlColor else penColor
     val colorsList = if (tool == ToolType.HIGHLIGHTER) HighlightColors else PenColors
+    val wristGuardPx = with(density) { if (wristGuardEnabled) wristGuardHeightDp.dp.toPx() else 0f }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0F12))
     ) {
-        // 1. FULL-SCREEN RAZOR-SHARP CANVAS
+        // 1. FULL-SCREEN RAZOR-SHARP CANVAS (handles Wrist Guard multi-touch palm rejection natively!)
         AndroidView(
             factory = { ctx ->
                 NoteCanvasView(ctx).apply {
@@ -167,6 +164,7 @@ fun EditorScreen(
                 view.oneFingerDrawEnabled = oneFingerDraw
                 view.eraserHighlighterOnly = eraserHlOnly
                 view.pdfDarkMode = pdfDarkMode
+                view.wristGuardHeightPx = wristGuardPx
                 view.onZoomChanged = { z -> zoomScale = z }
                 view.onSelectionChanged = { c -> selectedCount = c }
                 view.onTextTap = { nx, ny -> pendingTextPos = nx to ny }
@@ -198,61 +196,43 @@ fun EditorScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. WRIST GUARD OVERLAY (Draggable bottom palm shield)
+        // 2. WRIST GUARD RESIZE HANDLE ONLY (positioned at the top edge of the guard; palm area itself stays in NoteCanvasView!)
         if (wristGuardEnabled) {
-            val density = LocalDensity.current
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(wristGuardHeightDp.dp)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                    .padding(bottom = (wristGuardHeightDp - 16f).coerceAtLeast(0f).dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f))
                     .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                event.changes.forEach { it.consume() }
-                            }
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val deltaDp = with(density) { dragAmount.y.toDp().value }
+                            wristGuardHeightDp = (wristGuardHeightDp - deltaDp).coerceIn(80f, 380f)
                         }
                     }
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
-                        .pointerInput(Unit) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                val deltaDp = with(density) { dragAmount.y.toDp().value }
-                                wristGuardHeightDp = (wristGuardHeightDp - deltaDp).coerceIn(80f, 380f)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.DragHandle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.wrist_guard_hint),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
+                    Icon(
+                        Icons.Rounded.DragHandle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.wrist_guard_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 }
             }
         }
 
-        // 3. MINIMAL TOP HUD BAR (Collapsible)
+        // 3. MINIMAL TOP HUD BAR
         AnimatedVisibility(
             visible = uiVisible,
             modifier = Modifier
@@ -285,7 +265,6 @@ fun EditorScreen(
                         modifier = Modifier.weight(1f)
                     )
 
-                    // Zoom indicator chip (tap to reset 100%)
                     if (zoomScale > 1.04f || zoomScale < 0.96f) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -303,7 +282,6 @@ fun EditorScreen(
                         }
                     }
 
-                    // Page navigation pill
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -338,7 +316,6 @@ fun EditorScreen(
 
                     Spacer(Modifier.width(4.dp))
 
-                    // Undo / Redo
                     IconButton(
                         enabled = historyPos > 0,
                         onClick = {
@@ -368,7 +345,6 @@ fun EditorScreen(
                         Icon(Icons.Rounded.Redo, contentDescription = null, modifier = Modifier.size(20.dp))
                     }
 
-                    // Overflow Menu (Insert Page, PDF Dark Mode, Clear, Export)
                     Box {
                         IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -404,7 +380,6 @@ fun EditorScreen(
                         }
                     }
 
-                    // Hide all toolbars for 100% distraction-free view
                     IconButton(onClick = { uiVisible = false; showStyleTray = false }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(20.dp))
                     }
@@ -412,7 +387,6 @@ fun EditorScreen(
             }
         }
 
-        // Compact floating restore button when UI is collapsed
         if (!uiVisible) {
             FilledTonalIconButton(
                 onClick = { uiVisible = true },
@@ -426,7 +400,7 @@ fun EditorScreen(
             }
         }
 
-        // 4. FLOATING PRO TOOL DOCK (Draggable, Compact, with Style Popover)
+        // 4. FLOATING PRO TOOL DOCK
         AnimatedVisibility(
             visible = uiVisible,
             modifier = Modifier
@@ -438,7 +412,6 @@ fun EditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Popover Style Tray (Colors, Width Slider, Shape Picker, or Eraser Mode)
                 AnimatedVisibility(visible = showStyleTray) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -480,7 +453,6 @@ fun EditorScreen(
                                             ShapeIconBtn(shapeKind == ShapeKind.OVAL, Icons.Rounded.RadioButtonUnchecked) { shapeKind = ShapeKind.OVAL }
                                         }
                                     }
-                                    // Color swatches grid (2 rows of 4)
                                     val rows = colorsList.chunked(4)
                                     rows.forEach { rowColors ->
                                         Row(
@@ -506,7 +478,6 @@ fun EditorScreen(
                                             }
                                         }
                                     }
-                                    // Smooth stroke width slider
                                     Slider(
                                         value = widthPx,
                                         onValueChange = { widthPx = it },
@@ -519,7 +490,6 @@ fun EditorScreen(
                     }
                 }
 
-                // Vertical Pro Tool Dock Capsule
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -532,7 +502,6 @@ fun EditorScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
                     ) {
-                        // Drag handle
                         Icon(
                             Icons.Rounded.DragHandle,
                             contentDescription = null,
@@ -571,7 +540,6 @@ fun EditorScreen(
                             if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
                         }
 
-                        // Active color dot quick-open
                         Box(
                             modifier = Modifier
                                 .padding(vertical = 4.dp)
@@ -584,7 +552,6 @@ fun EditorScreen(
 
                         HorizontalDivider(modifier = Modifier.width(24.dp))
 
-                        // Jnotes Mode Toggle: 1-Finger Write / 2-Finger Pan vs Read & Pan
                         IconButton(
                             onClick = {
                                 oneFingerDraw = !oneFingerDraw
@@ -608,7 +575,6 @@ fun EditorScreen(
                             )
                         }
 
-                        // Wrist Guard Toggle
                         IconButton(
                             onClick = { wristGuardEnabled = !wristGuardEnabled },
                             modifier = Modifier
@@ -631,32 +597,80 @@ fun EditorScreen(
             }
         }
 
-        // 5. LASSO FLOATING ACTION BAR (appears when strokes are selected)
+        // 5. PRO LASSO TRANSFORM & ACTION BAR (Scale -, Scale +, Recolor, Duplicate, Delete, Done)
         AnimatedVisibility(
             visible = selectedCount > 0,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (wristGuardEnabled) (wristGuardHeightDp + 12f).dp else 20.dp)
+                .padding(bottom = if (wristGuardEnabled) (wristGuardHeightDp + 24f).dp else 20.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 tonalElevation = 6.dp,
-                shadowElevation = 6.dp
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    TextButton(onClick = { canvasViewRef?.deleteSelectedStrokes() }) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.lasso_delete), color = MaterialTheme.colorScheme.error)
+                    // Quick recolor strip
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PenColors.take(6).forEach { c ->
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(c))
+                                    .border(1.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
+                                    .clickable { canvasViewRef?.recolorSelectedStrokes(c) }
+                            )
+                        }
                     }
-                    FilledTonalButton(onClick = { canvasViewRef?.clearSelection() }) {
-                        Text(stringResource(R.string.lasso_clear))
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = { canvasViewRef?.scaleSelectedStrokes(0.85f) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Rounded.ZoomOut, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = { canvasViewRef?.scaleSelectedStrokes(1.18f) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = { canvasViewRef?.duplicateSelectedStrokes() },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(19.dp))
+                        }
+                        IconButton(
+                            onClick = { canvasViewRef?.deleteSelectedStrokes() },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        FilledTonalButton(
+                            onClick = { canvasViewRef?.clearSelection() },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text(stringResource(R.string.lasso_clear))
+                        }
                     }
                 }
             }
@@ -668,7 +682,7 @@ fun EditorScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (wristGuardEnabled) (wristGuardHeightDp + 12f).dp else 14.dp)
+                .padding(bottom = if (wristGuardEnabled) (wristGuardHeightDp + 24f).dp else 14.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -729,7 +743,6 @@ fun EditorScreen(
         }
     }
 
-    // Text annotation input dialog
     pendingTextPos?.let { (nx, ny) ->
         var noteText by remember { mutableStateOf("") }
         AlertDialog(

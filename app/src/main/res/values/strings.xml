@@ -65,8 +65,9 @@
     <string name="shape_oval">Circle</string>
     <string name="add_text_title">Add Text Note</string>
     <string name="text_note_hint">Type your note…</string>
-    <string name="lasso_hint">Circle strokes to select, then drag to move</string>
-    <string name="lasso_delete">Delete selected</string>
+    <string name="lasso_hint">Circle strokes to select, drag to move or resize from corner</string>
+    <string name="lasso_duplicate">Duplicate</string>
+    <string name="lasso_delete">Delete</string>
     <string name="lasso_clear">Done</string>
     <string name="pdf_dark_mode">PDF Dark Mode</string>
     <string name="zoom_box">Zoom Box</string>

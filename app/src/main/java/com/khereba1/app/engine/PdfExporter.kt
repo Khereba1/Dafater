@@ -13,6 +13,7 @@ import com.khereba1.app.AppLog
 import com.khereba1.app.data.Notebook
 import com.khereba1.app.data.NotebookRepository
 import com.khereba1.app.data.PageType
+import com.khereba1.app.data.ToolType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -71,9 +72,15 @@ object PdfExporter {
                         PaperTemplateRenderer.drawTemplate(canvas, pageW, pageH, pageMeta.template)
                     }
 
-                    pageData.strokes.forEach { stroke ->
-                        PaperTemplateRenderer.drawStroke(canvas, stroke, pageW.toFloat(), pageH.toFloat())
+                    // Layer 1: Highlighters UNDER everything (MULTIPLY blend)
+                    pageData.strokes.filter { it.tool == ToolType.HIGHLIGHTER }.forEach { stroke ->
+                        PaperTemplateRenderer.drawStroke(canvas, stroke, pageW.toFloat(), pageH.toFloat(), darkBackground = false)
                     }
+                    // Layer 2: Pen & Shapes ON TOP of highlighters
+                    pageData.strokes.filter { it.tool != ToolType.HIGHLIGHTER }.forEach { stroke ->
+                        PaperTemplateRenderer.drawStroke(canvas, stroke, pageW.toFloat(), pageH.toFloat(), darkBackground = false)
+                    }
+                    // Layer 3: Text annotations on top
                     pageData.texts.forEach { note ->
                         PaperTemplateRenderer.drawTextAnnotation(canvas, note, pageW.toFloat(), pageH.toFloat())
                     }

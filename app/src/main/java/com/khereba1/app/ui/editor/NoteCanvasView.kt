@@ -2,6 +2,7 @@ package com.khereba1.app.ui.editor
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -35,6 +36,16 @@ class NoteCanvasView(context: Context) : View(context) {
     var currentWidthPx: Float = 5f
     var oneFingerDrawEnabled: Boolean = true
     var eraserHighlighterOnly: Boolean = false
+
+    /** Height in pixels of the bottom Wrist Guard zone. 0f = disabled. Handled natively so palm touches NEVER block drawing above! */
+    var wristGuardHeightPx: Float = 0f
+        set(value) {
+            if (field != value) {
+                field = value.coerceAtLeast(0f)
+                invalidate()
+            }
+        }
+
     var pdfDarkMode: Boolean = false
         set(value) {
             if (field != value) {
@@ -62,16 +73,24 @@ class NoteCanvasView(context: Context) : View(context) {
     private var offsetX: Float = 0f
     private var offsetY: Float = 0f
 
+    // Native multi-touch palm rejection set for touches landing inside Wrist Guard
+    private val ignoredPalmIds = mutableSetOf<Int>()
+
     private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private val activePoints = mutableListOf<StrokePoint>()
     private val activePath = Path()
     private var erasedInGesture = false
 
-    // Lasso state
+    // Lasso selection + move + corner resize state
     private val lassoPolygon = mutableListOf<StrokePoint>()
     private val selectedIndices = mutableSetOf<Int>()
     private var draggingSelection = false
+    private var resizingSelection = false
     private var lastDragNorm: StrokePoint? = null
+    private var resizeAnchorX = 0f
+    private var resizeAnchorY = 0f
+    private var resizeStartDist = 1f
+    private var resizeSnapshot: Map<Int, Stroke> = emptyMap()
 
     // Laser pointer temporary trail
     private val laserPoints = mutableListOf<StrokePoint>()
@@ -80,7 +99,7 @@ class NoteCanvasView(context: Context) : View(context) {
         invalidate()
     }
 
-    // Pan / Pinch / Swipe state
+    // Pan / Pinch / Swipe state (only tracks non-palm pointers!)
     private var isGesturing = false
     private var lastFocusX = 0f
     private var lastFocusY = 0f
@@ -116,10 +135,19 @@ class NoteCanvasView(context: Context) : View(context) {
         pathEffect = DashPathEffect(floatArrayOf(12f, 10f), 0f)
     }
     private val selectionBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(180, 20, 184, 166)
+        color = Color.argb(210, 20, 184, 166)
         style = Paint.Style.STROKE
         strokeWidth = 2.5f
         pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+    }
+    private val resizeHandleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(20, 184, 166)
+        style = Paint.Style.FILL
+    }
+    private val resizeHandleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
     }
     private val laserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(239, 68, 68)
@@ -127,6 +155,15 @@ class NoteCanvasView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         strokeWidth = 7f
+    }
+    private val wristGuardBgPaint = Paint().apply {
+        color = Color.argb(185, 17, 25, 30)
+        style = Paint.Style.FILL
+    }
+    private val wristGuardBorderPaint = Paint().apply {
+        color = Color.argb(140, 20, 184, 166)
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
     }
 
     private val tileRequestRunnable = Runnable {
@@ -176,6 +213,58 @@ class NoteCanvasView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun scaleSelectedStrokes(factor: Float) {
+        if (selectedIndices.isEmpty()) return
+        val normBox = selectionNormBounds() ?: return
+        val cx = normBox.centerX()
+        val cy = normBox.centerY()
+        val f = factor.coerceIn(0.4f, 2.5f)
+        for (idx in selectedIndices) {
+            val st = strokes.getOrNull(idx) ?: continue
+            strokes[idx] = st.copy(
+                widthPx = (st.widthPx * f).coerceIn(1.5f, 42f),
+                points = st.points.map { p ->
+                    p.copy(
+                        x = (cx + (p.x - cx) * f).coerceIn(0f, 1f),
+                        y = (cy + (p.y - cy) * f).coerceIn(0f, 1f)
+                    )
+                }
+            )
+        }
+        invalidate()
+        emitChanged()
+    }
+
+    fun recolorSelectedStrokes(newColorArgb: Long) {
+        if (selectedIndices.isEmpty()) return
+        for (idx in selectedIndices) {
+            val st = strokes.getOrNull(idx) ?: continue
+            strokes[idx] = st.copy(colorArgb = newColorArgb)
+        }
+        invalidate()
+        emitChanged()
+    }
+
+    fun duplicateSelectedStrokes() {
+        if (selectedIndices.isEmpty()) return
+        val newIndices = mutableSetOf<Int>()
+        for (idx in selectedIndices.sorted()) {
+            val st = strokes.getOrNull(idx) ?: continue
+            val copy = st.copy(
+                points = st.points.map { p ->
+                    p.copy(x = (p.x + 0.03f).coerceIn(0f, 1f), y = (p.y + 0.03f).coerceIn(0f, 1f))
+                }
+            )
+            strokes.add(copy)
+            newIndices.add(strokes.lastIndex)
+        }
+        selectedIndices.clear()
+        selectedIndices.addAll(newIndices)
+        onSelectionChanged?.invoke(selectedIndices.size)
+        invalidate()
+        emitChanged()
+    }
+
     fun deleteSelectedStrokes() {
         if (selectedIndices.isEmpty()) return
         val kept = strokes.filterIndexed { idx, _ -> idx !in selectedIndices }
@@ -204,6 +293,10 @@ class NoteCanvasView(context: Context) : View(context) {
 
     private fun emitChanged() {
         onPageDataChanged?.invoke(PageStrokesFile(strokes.toList(), texts.toList()))
+    }
+
+    private fun isInsideWristGuard(screenY: Float): Boolean {
+        return wristGuardHeightPx > 0f && screenY >= (height - wristGuardHeightPx)
     }
 
     private fun computeBasePageRect(): RectF {
@@ -251,7 +344,7 @@ class NoteCanvasView(context: Context) : View(context) {
         return if (rect.width() > 0.02f && rect.height() > 0.02f) rect else null
     }
 
-    private fun selectionBounds(base: RectF): RectF? {
+    private fun selectionNormBounds(): RectF? {
         if (selectedIndices.isEmpty()) return null
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
@@ -266,13 +359,17 @@ class NoteCanvasView(context: Context) : View(context) {
                 maxY = max(maxY, pt.y)
             }
         }
-        if (minX > maxX) return null
-        val pad = 10f / scale
+        return if (minX <= maxX) RectF(minX, minY, maxX, maxY) else null
+    }
+
+    private fun selectionBounds(base: RectF): RectF? {
+        val nb = selectionNormBounds() ?: return null
+        val pad = 12f / scale
         return RectF(
-            base.left + minX * base.width() - pad,
-            base.top + minY * base.height() - pad,
-            base.left + maxX * base.width() + pad,
-            base.top + maxY * base.height() + pad
+            base.left + nb.left * base.width() - pad,
+            base.top + nb.top * base.height() - pad,
+            base.left + nb.right * base.width() + pad,
+            base.top + nb.bottom * base.height() + pad
         )
     }
 
@@ -287,13 +384,15 @@ class NoteCanvasView(context: Context) : View(context) {
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale, cx, cy)
 
-        // Subtle sheet shadow
+        // Sheet shadow
         canvas.drawRoundRect(
             base.left + 3f, base.top + 6f, base.right + 3f, base.bottom + 6f,
             8f, 8f, pageShadowPaint
         )
 
-        // 1. Background layer (PDF base + sharp zoomed tile overlay OR crisp vector paper template)
+        val isDarkPaper = pdfDarkMode && pdfFullBitmap != null
+
+        // 1. Background layer (PDF base + sharp zoomed tile OR paper template)
         val pdfBase = pdfFullBitmap
         val pdfPaint = if (pdfDarkMode) pdfInvertPaint else null
         if (pdfBase != null && !pdfBase.isRecycled) {
@@ -316,50 +415,39 @@ class NoteCanvasView(context: Context) : View(context) {
             canvas.restore()
         }
 
-        // 2. Vector Ink & Text Layer — drawn directly in vector space so it is INFINITELY SHARP at any zoom!
+        // 2. Layered Vector Ink & Text:
+        //    Pass A: ALL Highlighters FIRST with BlendMode.MULTIPLY (sits UNDER PDF text & under all pen/shapes/text!)
+        //    Pass B: Pen & Shape strokes ON TOP of highlighters
+        //    Pass C: Text annotations ON TOP of everything
         canvas.save()
         canvas.translate(base.left, base.top)
         canvas.clipRect(0f, 0f, base.width(), base.height())
 
+        val strokeScale = base.width() / PaperTemplateRenderer.LOGICAL_WIDTH
+
+        // Pass A: Committed Highlighters + Active Highlighter
         for (st in strokes) {
-            PaperTemplateRenderer.drawStroke(canvas, st, base.width(), base.height())
+            if (st.tool == ToolType.HIGHLIGHTER) {
+                PaperTemplateRenderer.drawStroke(canvas, st, base.width(), base.height(), isDarkPaper)
+            }
         }
+        if (activePoints.isNotEmpty() && currentTool == ToolType.HIGHLIGHTER) {
+            drawActiveLivePath(canvas, base, strokeScale, isDarkPaper)
+        }
+
+        // Pass B: Committed Pen & Shapes + Active Pen/Shape
+        for (st in strokes) {
+            if (st.tool != ToolType.HIGHLIGHTER) {
+                PaperTemplateRenderer.drawStroke(canvas, st, base.width(), base.height(), isDarkPaper)
+            }
+        }
+        if (activePoints.isNotEmpty() && (currentTool == ToolType.PEN || currentTool == ToolType.SHAPE)) {
+            drawActiveLivePath(canvas, base, strokeScale, isDarkPaper)
+        }
+
+        // Pass C: Text Annotations on top
         for (note in texts) {
             PaperTemplateRenderer.drawTextAnnotation(canvas, note, base.width(), base.height())
-        }
-
-        // 3. Active Live Stroke / Shape / Laser / Lasso
-        val strokeScale = base.width() / PaperTemplateRenderer.LOGICAL_WIDTH
-        if (activePoints.isNotEmpty()) {
-            activePaint.color = currentColorArgb.toInt()
-            activePaint.strokeWidth = max(1.2f, (if (currentTool == ToolType.HIGHLIGHTER) currentWidthPx * 3.8f else currentWidthPx) * strokeScale)
-            activePaint.alpha = if (currentTool == ToolType.HIGHLIGHTER) 90 else 255
-
-            if (currentTool == ToolType.SHAPE && activePoints.size >= 2) {
-                PaperTemplateRenderer.drawShape(
-                    canvas,
-                    currentShape,
-                    activePoints.first().x * base.width(),
-                    activePoints.first().y * base.height(),
-                    activePoints.last().x * base.width(),
-                    activePoints.last().y * base.height(),
-                    activePaint
-                )
-            } else if (currentTool == ToolType.PEN || currentTool == ToolType.HIGHLIGHTER) {
-                if (activePoints.size == 1) {
-                    val prevStyle = activePaint.style
-                    activePaint.style = Paint.Style.FILL
-                    canvas.drawCircle(
-                        activePoints[0].x * base.width(),
-                        activePoints[0].y * base.height(),
-                        activePaint.strokeWidth * 0.5f,
-                        activePaint
-                    )
-                    activePaint.style = prevStyle
-                } else {
-                    canvas.drawPath(activePath, activePaint)
-                }
-            }
         }
 
         // Lasso polygon preview
@@ -386,82 +474,110 @@ class NoteCanvasView(context: Context) : View(context) {
 
         canvas.restore()
 
-        // Selection bounding box
+        // Selection bounding box + draggable bottom-right resize handle
         selectionBounds(base)?.let { box ->
             selectionBoxPaint.strokeWidth = 2.5f / scale
             canvas.drawRoundRect(box, 8f / scale, 8f / scale, selectionBoxPaint)
+            val handleR = 13f / scale
+            resizeHandleStroke.strokeWidth = 3f / scale
+            canvas.drawCircle(box.right, box.bottom, handleR, resizeHandleFill)
+            canvas.drawCircle(box.right, box.bottom, handleR, resizeHandleStroke)
         }
 
         canvas.restore()
+
+        // 3. Draw translucent Wrist Guard zone at bottom (screen-space, untouched by zoom)
+        if (wristGuardHeightPx > 0f) {
+            val topY = height - wristGuardHeightPx
+            canvas.drawRect(0f, topY, width.toFloat(), height.toFloat(), wristGuardBgPaint)
+            canvas.drawLine(0f, topY, width.toFloat(), topY, wristGuardBorderPaint)
+        }
+    }
+
+    private fun drawActiveLivePath(canvas: Canvas, base: RectF, strokeScale: Float, isDarkPaper: Boolean) {
+        activePaint.color = currentColorArgb.toInt()
+        activePaint.strokeWidth = max(1.2f, (if (currentTool == ToolType.HIGHLIGHTER) currentWidthPx * 3.8f else currentWidthPx) * strokeScale)
+        if (currentTool == ToolType.HIGHLIGHTER) {
+            activePaint.alpha = if (isDarkPaper) 95 else 135
+            activePaint.blendMode = if (isDarkPaper) null else BlendMode.MULTIPLY
+        } else {
+            activePaint.alpha = 255
+            activePaint.blendMode = null
+        }
+
+        if (currentTool == ToolType.SHAPE && activePoints.size >= 2) {
+            PaperTemplateRenderer.drawShape(
+                canvas,
+                currentShape,
+                activePoints.first().x * base.width(),
+                activePoints.first().y * base.height(),
+                activePoints.last().x * base.width(),
+                activePoints.last().y * base.height(),
+                activePaint
+            )
+        } else if (activePoints.size == 1) {
+            val prevStyle = activePaint.style
+            activePaint.style = Paint.Style.FILL
+            canvas.drawCircle(
+                activePoints[0].x * base.width(),
+                activePoints[0].y * base.height(),
+                activePaint.strokeWidth * 0.5f,
+                activePaint
+            )
+            activePaint.style = prevStyle
+        } else {
+            canvas.drawPath(activePath, activePaint)
+        }
+    }
+
+    /** Returns indices of all pointers NOT resting inside the Wrist Guard zone. */
+    private fun nonPalmIndices(event: MotionEvent): List<Int> {
+        val list = ArrayList<Int>(event.pointerCount)
+        for (i in 0 until event.pointerCount) {
+            val pid = event.getPointerId(i)
+            if (pid !in ignoredPalmIds) list.add(i)
+        }
+        return list
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
-        val pointerCount = event.pointerCount
-        val primaryTool = event.getToolType(0)
-        val isStylus = primaryTool == MotionEvent.TOOL_TYPE_STYLUS ||
-            primaryTool == MotionEvent.TOOL_TYPE_ERASER
-
-        val shouldDraw = isStylus || (oneFingerDrawEnabled && pointerCount == 1 && !isGesturing)
+        val actionIdx = event.actionIndex
+        val actionPid = event.getPointerId(actionIdx)
 
         when (action) {
             MotionEvent.ACTION_DOWN -> {
+                ignoredPalmIds.clear()
                 swipeTriggered = false
-                if (shouldDraw) {
-                    val pt = screenToNormalized(event.x, event.y) ?: return true
 
-                    if (currentTool == ToolType.TEXT) {
-                        onTextTap?.invoke(pt.x, pt.y)
-                        return true
-                    }
-
-                    if (currentTool == ToolType.LASSO) {
-                        val base = computeBasePageRect()
-                        val box = selectionBounds(base)
-                        val cx = width * 0.5f
-                        val cy = height * 0.5f
-                        val px = (event.x - offsetX - cx) / scale + cx
-                        val py = (event.y - offsetY - cy) / scale + cy
-                        if (box != null && box.contains(px, py)) {
-                            draggingSelection = true
-                            lastDragNorm = pt
-                        } else {
-                            draggingSelection = false
-                            selectedIndices.clear()
-                            onSelectionChanged?.invoke(0)
-                            lassoPolygon.clear()
-                            lassoPolygon.add(pt)
-                        }
-                        activePointerId = event.getPointerId(0)
-                        invalidate()
-                        return true
-                    }
-
-                    if (currentTool == ToolType.LASER) {
-                        removeCallbacks(clearLaserRunnable)
-                        laserPoints.clear()
-                        laserPoints.add(pt)
-                        activePointerId = event.getPointerId(0)
-                        invalidate()
-                        return true
-                    }
-
-                    activePointerId = event.getPointerId(0)
-                    activePoints.clear()
-                    activePath.reset()
-                    erasedInGesture = false
-                    handleDrawPoint(pt.copy(p = event.pressure), isStart = true, isEraserStylus = primaryTool == MotionEvent.TOOL_TYPE_ERASER)
-                } else {
-                    isGesturing = true
-                    lastFocusX = event.x
-                    lastFocusY = event.y
-                    swipeStartX = event.x
-                    swipeStartY = event.y
+                // If first touch is inside Wrist Guard -> mark as ignored palm, DO NOT block future pointers!
+                if (isInsideWristGuard(event.getY(0))) {
+                    ignoredPalmIds.add(actionPid)
+                    return true
                 }
+
+                startSinglePointerAction(event, 0)
                 return true
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                // If this new pointer lands inside Wrist Guard -> ignore it completely, keep drawing!
+                if (isInsideWristGuard(event.getY(actionIdx))) {
+                    ignoredPalmIds.add(actionPid)
+                    return true
+                }
+
+                val valid = nonPalmIndices(event)
+                if (valid.size == 1) {
+                    // Previous pointer(s) were resting palm(s) on the Wrist Guard!
+                    // This new pointer above the guard is our stylus/finger -> start drawing immediately!
+                    startSinglePointerAction(event, actionIdx)
+                    return true
+                }
+
+                // 2+ valid pointers above the Wrist Guard -> switch to 2-finger pan/zoom/swipe
+                val primaryTool = event.getToolType(valid[0])
+                val isStylus = primaryTool == MotionEvent.TOOL_TYPE_STYLUS || primaryTool == MotionEvent.TOOL_TYPE_ERASER
                 if (!isStylus) {
                     if (activePointerId != MotionEvent.INVALID_POINTER_ID && activePoints.size <= 4) {
                         activePoints.clear()
@@ -471,9 +587,10 @@ class NoteCanvasView(context: Context) : View(context) {
                     }
                     activePointerId = MotionEvent.INVALID_POINTER_ID
                     draggingSelection = false
+                    resizingSelection = false
                     lassoPolygon.clear()
                     isGesturing = true
-                    updateGestureFocus(event)
+                    updateGestureFocus(event, valid)
                     swipeStartX = lastFocusX
                     swipeStartY = lastFocusY
                     swipeTriggered = false
@@ -487,7 +604,23 @@ class NoteCanvasView(context: Context) : View(context) {
                     if (idx >= 0) {
                         if (currentTool == ToolType.LASSO) {
                             screenToNormalized(event.getX(idx), event.getY(idx))?.let { pt ->
-                                if (draggingSelection) {
+                                if (resizingSelection) {
+                                    val dist = hypot((pt.x - resizeAnchorX).toDouble(), (pt.y - resizeAnchorY).toDouble()).toFloat()
+                                    val factor = (dist / max(0.015f, resizeStartDist)).coerceIn(0.25f, 4.0f)
+                                    for ((sIdx, orig) in resizeSnapshot) {
+                                        if (sIdx in strokes.indices) {
+                                            strokes[sIdx] = orig.copy(
+                                                widthPx = (orig.widthPx * factor).coerceIn(1.5f, 42f),
+                                                points = orig.points.map { p ->
+                                                    p.copy(
+                                                        x = (resizeAnchorX + (p.x - resizeAnchorX) * factor).coerceIn(0f, 1f),
+                                                        y = (resizeAnchorY + (p.y - resizeAnchorY) * factor).coerceIn(0f, 1f)
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                } else if (draggingSelection) {
                                     val prev = lastDragNorm ?: pt
                                     val dx = pt.x - prev.x
                                     val dy = pt.y - prev.y
@@ -531,42 +664,39 @@ class NoteCanvasView(context: Context) : View(context) {
                         }
                     }
                 } else if (isGesturing) {
-                    handleGestureMove(event)
+                    val valid = nonPalmIndices(event)
+                    if (valid.isNotEmpty()) handleGestureMove(event, valid)
                 }
                 return true
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
-                if (isGesturing && event.pointerCount - 1 == 1) {
-                    val remainIdx = if (event.actionIndex == 0) 1 else 0
-                    lastFocusX = event.getX(remainIdx)
-                    lastFocusY = event.getY(remainIdx)
-                    lastSpan = 0f
+                if (actionPid in ignoredPalmIds) {
+                    ignoredPalmIds.remove(actionPid)
+                    return true
+                }
+                if (actionPid == activePointerId) {
+                    finishActivePointer(event.getToolType(actionIdx))
+                    return true
+                }
+                if (isGesturing) {
+                    val remaining = nonPalmIndices(event).filter { event.getPointerId(it) != actionPid }
+                    if (remaining.size == 1) {
+                        lastFocusX = event.getX(remaining[0])
+                        lastFocusY = event.getY(remaining[0])
+                        lastSpan = 0f
+                    } else if (remaining.isEmpty()) {
+                        isGesturing = false
+                        scheduleSharpTile()
+                    }
                 }
                 return true
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                ignoredPalmIds.clear()
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
-                    when {
-                        currentTool == ToolType.LASSO -> {
-                            if (draggingSelection) {
-                                draggingSelection = false
-                                emitChanged()
-                            } else if (lassoPolygon.size >= 3) {
-                                selectStrokesInsideLasso()
-                            }
-                            lassoPolygon.clear()
-                            invalidate()
-                        }
-                        currentTool == ToolType.LASER -> {
-                            postDelayed(clearLaserRunnable, 1200)
-                        }
-                        currentTool == ToolType.ERASER || primaryTool == MotionEvent.TOOL_TYPE_ERASER -> {
-                            if (erasedInGesture) emitChanged()
-                        }
-                        else -> commitActiveStroke()
-                    }
+                    finishActivePointer(event.getToolType(actionIdx))
                 }
                 if (isGesturing) {
                     scheduleSharpTile()
@@ -578,6 +708,109 @@ class NoteCanvasView(context: Context) : View(context) {
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun startSinglePointerAction(event: MotionEvent, idx: Int) {
+        val pid = event.getPointerId(idx)
+        val x = event.getX(idx)
+        val y = event.getY(idx)
+        val toolType = event.getToolType(idx)
+        val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+        val shouldDraw = isStylus || oneFingerDrawEnabled
+
+        if (!shouldDraw) {
+            isGesturing = true
+            lastFocusX = x
+            lastFocusY = y
+            swipeStartX = x
+            swipeStartY = y
+            return
+        }
+
+        val pt = screenToNormalized(x, y) ?: return
+
+        if (currentTool == ToolType.TEXT) {
+            onTextTap?.invoke(pt.x, pt.y)
+            return
+        }
+
+        if (currentTool == ToolType.LASSO) {
+            val base = computeBasePageRect()
+            val box = selectionBounds(base)
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            val px = (x - offsetX - cx) / scale + cx
+            val py = (y - offsetY - cy) / scale + cy
+            val handleHitR = 34f / scale
+
+            if (box != null && hypot((px - box.right).toDouble(), (py - box.bottom).toDouble()) <= handleHitR) {
+                val nb = selectionNormBounds()
+                if (nb != null) {
+                    resizingSelection = true
+                    draggingSelection = false
+                    resizeAnchorX = nb.left
+                    resizeAnchorY = nb.top
+                    resizeStartDist = hypot((pt.x - resizeAnchorX).toDouble(), (pt.y - resizeAnchorY).toDouble()).toFloat().coerceAtLeast(0.02f)
+                    resizeSnapshot = selectedIndices.mapNotNull { i -> strokes.getOrNull(i)?.let { i to it } }.toMap()
+                }
+            } else if (box != null && box.contains(px, py)) {
+                draggingSelection = true
+                resizingSelection = false
+                lastDragNorm = pt
+            } else {
+                draggingSelection = false
+                resizingSelection = false
+                selectedIndices.clear()
+                onSelectionChanged?.invoke(0)
+                lassoPolygon.clear()
+                lassoPolygon.add(pt)
+            }
+            activePointerId = pid
+            invalidate()
+            return
+        }
+
+        if (currentTool == ToolType.LASER) {
+            removeCallbacks(clearLaserRunnable)
+            laserPoints.clear()
+            laserPoints.add(pt)
+            activePointerId = pid
+            invalidate()
+            return
+        }
+
+        activePointerId = pid
+        activePoints.clear()
+        activePath.reset()
+        erasedInGesture = false
+        handleDrawPoint(pt.copy(p = event.getPressure(idx)), isStart = true, isEraserStylus = toolType == MotionEvent.TOOL_TYPE_ERASER)
+    }
+
+    private fun finishActivePointer(toolType: Int) {
+        when {
+            currentTool == ToolType.LASSO -> {
+                if (resizingSelection) {
+                    resizingSelection = false
+                    resizeSnapshot = emptyMap()
+                    emitChanged()
+                } else if (draggingSelection) {
+                    draggingSelection = false
+                    emitChanged()
+                } else if (lassoPolygon.size >= 3) {
+                    selectStrokesInsideLasso()
+                }
+                lassoPolygon.clear()
+                invalidate()
+            }
+            currentTool == ToolType.LASER -> {
+                postDelayed(clearLaserRunnable, 1200)
+            }
+            currentTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER -> {
+                if (erasedInGesture) emitChanged()
+            }
+            else -> commitActiveStroke()
+        }
+        activePointerId = MotionEvent.INVALID_POINTER_ID
     }
 
     private fun scheduleSharpTile() {
@@ -676,25 +909,27 @@ class NoteCanvasView(context: Context) : View(context) {
         }
     }
 
-    private fun updateGestureFocus(event: MotionEvent) {
-        if (event.pointerCount >= 2) {
-            lastFocusX = (event.getX(0) + event.getX(1)) * 0.5f
-            lastFocusY = (event.getY(0) + event.getY(1)) * 0.5f
-            lastSpan = hypot((event.getX(0) - event.getX(1)).toDouble(), (event.getY(0) - event.getY(1)).toDouble()).toFloat()
-        } else {
-            lastFocusX = event.x
-            lastFocusY = event.y
+    private fun updateGestureFocus(event: MotionEvent, valid: List<Int>) {
+        if (valid.size >= 2) {
+            val i0 = valid[0]; val i1 = valid[1]
+            lastFocusX = (event.getX(i0) + event.getX(i1)) * 0.5f
+            lastFocusY = (event.getY(i0) + event.getY(i1)) * 0.5f
+            lastSpan = hypot((event.getX(i0) - event.getX(i1)).toDouble(), (event.getY(i0) - event.getY(i1)).toDouble()).toFloat()
+        } else if (valid.size == 1) {
+            lastFocusX = event.getX(valid[0])
+            lastFocusY = event.getY(valid[0])
             lastSpan = 0f
         }
     }
 
-    private fun handleGestureMove(event: MotionEvent) {
+    private fun handleGestureMove(event: MotionEvent, valid: List<Int>) {
         val focusX: Float
         val focusY: Float
-        if (event.pointerCount >= 2) {
-            focusX = (event.getX(0) + event.getX(1)) * 0.5f
-            focusY = (event.getY(0) + event.getY(1)) * 0.5f
-            val span = hypot((event.getX(0) - event.getX(1)).toDouble(), (event.getY(0) - event.getY(1)).toDouble()).toFloat()
+        if (valid.size >= 2) {
+            val i0 = valid[0]; val i1 = valid[1]
+            focusX = (event.getX(i0) + event.getX(i1)) * 0.5f
+            focusY = (event.getY(i0) + event.getY(i1)) * 0.5f
+            val span = hypot((event.getX(i0) - event.getX(i1)).toDouble(), (event.getY(i0) - event.getY(i1)).toDouble()).toFloat()
             if (lastSpan > 20f && span > 20f) {
                 val factor = span / lastSpan
                 val newScale = (scale * factor).coerceIn(0.6f, 6.0f)
@@ -705,8 +940,8 @@ class NoteCanvasView(context: Context) : View(context) {
             }
             lastSpan = span
         } else {
-            focusX = event.x
-            focusY = event.y
+            focusX = event.getX(valid[0])
+            focusY = event.getY(valid[0])
         }
 
         val dx = focusX - lastFocusX

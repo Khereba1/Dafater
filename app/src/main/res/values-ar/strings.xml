@@ -64,8 +64,9 @@
     <string name="shape_oval">دائرة</string>
     <string name="add_text_title">إضافة ملاحظة نصية</string>
     <string name="text_note_hint">اكتب ملاحظتك هنا…</string>
-    <string name="lasso_hint">ارسم دائرة حول الكلام لتحديده ثم اسحبه</string>
-    <string name="lasso_delete">حذف المحدد</string>
+    <string name="lasso_hint">ارسم دائرة حول الكلام لتحديده ثم اسحبه أو كبّره من الزاوية</string>
+    <string name="lasso_duplicate">تكرار</string>
+    <string name="lasso_delete">حذف</string>
     <string name="lasso_clear">تم</string>
     <string name="pdf_dark_mode">الوضع الليلي للـ PDF</string>
     <string name="zoom_box">صندوق الكتابة المكبّر</string>

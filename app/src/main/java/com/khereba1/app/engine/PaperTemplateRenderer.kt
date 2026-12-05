@@ -1,5 +1,6 @@
 package com.khereba1.app.engine
 
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -100,7 +101,17 @@ object PaperTemplateRenderer {
         }
     }
 
-    fun drawStroke(canvas: Canvas, stroke: Stroke, pageW: Float, pageH: Float) {
+    /**
+     * Draws a stroke. For HIGHLIGHTER on normal light paper/PDF, uses BlendMode.MULTIPLY
+     * so black PDF text and dark ink stay 100% crisp on top (never washed out).
+     */
+    fun drawStroke(
+        canvas: Canvas,
+        stroke: Stroke,
+        pageW: Float,
+        pageH: Float,
+        darkBackground: Boolean = false
+    ) {
         val pts = stroke.points
         if (pts.isEmpty()) return
 
@@ -112,7 +123,12 @@ object PaperTemplateRenderer {
             strokeJoin = Paint.Join.ROUND
             strokeWidth = max(1.2f, stroke.widthPx * scale)
             if (stroke.tool == ToolType.HIGHLIGHTER) {
-                alpha = 90
+                if (darkBackground) {
+                    alpha = 95
+                } else {
+                    alpha = 135
+                    blendMode = BlendMode.MULTIPLY
+                }
             }
         }
 
@@ -181,7 +197,6 @@ object PaperTemplateRenderer {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = note.colorArgb.toInt()
             textSize = max(12f, note.sizeSp * scale)
-            isFakeBoldText = false
         }
         val x = note.x * pageW
         var y = note.y * pageH

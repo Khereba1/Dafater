@@ -14,7 +14,12 @@ enum class PageType {
 
 @Serializable
 enum class ToolType {
-    PEN, HIGHLIGHTER, ERASER
+    PEN, HIGHLIGHTER, SHAPE, TEXT, LASSO, LASER, ERASER
+}
+
+@Serializable
+enum class ShapeKind {
+    LINE, ARROW, RECT, OVAL
 }
 
 @Serializable
@@ -29,12 +34,24 @@ data class Stroke(
     val tool: ToolType,
     val colorArgb: Long,
     val widthPx: Float,
-    val points: List<StrokePoint>
+    val points: List<StrokePoint>,
+    val shapeKind: ShapeKind? = null
+)
+
+@Serializable
+data class TextAnnotation(
+    val id: String,
+    val x: Float,
+    val y: Float,
+    val text: String,
+    val colorArgb: Long,
+    val sizeSp: Float = 26f
 )
 
 @Serializable
 data class PageStrokesFile(
-    val strokes: List<Stroke> = emptyList()
+    val strokes: List<Stroke> = emptyList(),
+    val texts: List<TextAnnotation> = emptyList()
 )
 
 @Serializable
@@ -46,10 +63,18 @@ data class PageMeta(
 )
 
 @Serializable
+data class Folder(
+    val id: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class Notebook(
     val id: String,
     val title: String,
     val coverColorArgb: Long,
+    val folderId: String? = null,
     val pdfFileName: String? = null,
     val pages: List<PageMeta>,
     val lastPageIndex: Int = 0,
@@ -58,5 +83,6 @@ data class Notebook(
 
 @Serializable
 data class LibraryIndex(
+    val folders: List<Folder> = emptyList(),
     val notebooks: List<Notebook> = emptyList()
 )

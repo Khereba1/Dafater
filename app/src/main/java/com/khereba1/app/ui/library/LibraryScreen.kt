@@ -1,11 +1,14 @@
 package com.khereba1.app.ui.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,33 +27,58 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.khereba1.app.AppLog
 import com.khereba1.app.R
+import com.khereba1.app.data.Folder
 import com.khereba1.app.data.Notebook
 import com.khereba1.app.data.PaperTemplate
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val CoverPalette = listOf(
-    0xFF0F766E, 0xFF1E3A5F, 0xFF4C1D95, 0xFF7C2D12, 0xFF334155, 0xFF065F46
+    0xFF0F766EL, 0xFF1E3A5FL, 0xFF4C1D95L, 0xFF7C2D12L, 0xFF334155L, 0xFF065F46L, 0xFF831843L
 )
+
+private enum class LibraryFilter { ALL, NOTES, PDFS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
+    folders: List<Folder>,
     notebooks: List<Notebook>,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onSelectLanguage: (String) -> Unit,
     onOpenNotebook: (Notebook) -> Unit,
-    onCreateNotebook: (title: String, template: PaperTemplate, coverColor: Long) -> Unit,
-    onImportPdf: () -> Unit,
-    onDeleteNotebook: (Notebook) -> Unit
+    onCreateNotebook: (title: String, template: PaperTemplate, coverColor: Long, folderId: String?) -> Unit,
+    onImportPdf: (folderId: String?) -> Unit,
+    onRenameNotebook: (Notebook, String) -> Unit,
+    onMoveNotebook: (Notebook, String?) -> Unit,
+    onDeleteNotebook: (Notebook) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onDeleteFolder: (String) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var selectedFolderId by remember { mutableStateOf<String?>(null) }
+
     var showNewDialog by remember { mutableStateOf(false) }
+    var showFolderDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Notebook?>(null) }
+    var pendingRename by remember { mutableStateOf<Notebook?>(null) }
+    var pendingMove by remember { mutableStateOf<Notebook?>(null) }
 
-    val filtered = remember(notebooks, searchQuery) {
-        if (searchQuery.isBlank()) notebooks
-        else notebooks.filter { it.title.contains(searchQuery, ignoreCase = true) }
+    val filtered = remember(notebooks, searchQuery, filter, selectedFolderId) {
+        notebooks.filter { nb ->
+            val matchQuery = searchQuery.isBlank() || nb.title.contains(searchQuery, ignoreCase = true)
+            val matchFolder = selectedFolderId == null || nb.folderId == selectedFolderId
+            val matchType = when (filter) {
+                LibraryFilter.ALL -> true
+                LibraryFilter.NOTES -> nb.pdfFileName == null
+                LibraryFilter.PDFS -> nb.pdfFileName != null
+            }
+            matchQuery && matchFolder && matchType
+        }
     }
 
     Scaffold(
@@ -58,12 +86,23 @@ fun LibraryScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = stringResource(R.string.library_title),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.library_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(R.string.library_subtitle),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 },
                 actions = {
+                    IconButton(onClick = { showFolderDialog = true }) {
+                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = null)
+                    }
                     IconButton(onClick = onToggleTheme) {
                         Icon(
                             imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
@@ -73,76 +112,157 @@ fun LibraryScreen(
                     IconButton(onClick = { showSettingsDialog = true }) {
                         Icon(Icons.Rounded.Settings, contentDescription = null)
                     }
-                    FilledTonalButton(
-                        onClick = onImportPdf,
-                        modifier = Modifier.padding(end = 8.dp)
-                    ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.import_pdf))
-                    }
-                    Button(
-                        onClick = { showNewDialog = true },
-                        modifier = Modifier.padding(end = 12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.new_notebook))
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 )
             )
+        },
+        floatingActionButton = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = { onImportPdf(selectedFolderId) },
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    icon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null) },
+                    text = { Text(stringResource(R.string.import_pdf)) }
+                )
+                ExtendedFloatingActionButton(
+                    onClick = { showNewDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                    text = { Text(stringResource(R.string.new_notebook)) }
+                )
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 24.dp)
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(stringResource(R.string.search_hint)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = null)
+            Spacer(Modifier.height(6.dp))
+
+            // Search + Type Filter Row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(stringResource(R.string.search_hint)) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = null)
+                            }
                         }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Filter & Folders Strip
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    FilterChip(
+                        selected = filter == LibraryFilter.ALL && selectedFolderId == null,
+                        onClick = { filter = LibraryFilter.ALL; selectedFolderId = null },
+                        label = { Text(stringResource(R.string.all_items)) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = filter == LibraryFilter.NOTES,
+                        onClick = { filter = LibraryFilter.NOTES },
+                        leadingIcon = { Icon(Icons.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(stringResource(R.string.filter_notes)) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = filter == LibraryFilter.PDFS,
+                        onClick = { filter = LibraryFilter.PDFS },
+                        leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(stringResource(R.string.filter_pdfs)) }
+                    )
+                }
+                items(folders, key = { it.id }) { folder ->
+                    InputChip(
+                        selected = selectedFolderId == folder.id,
+                        onClick = {
+                            selectedFolderId = if (selectedFolderId == folder.id) null else folder.id
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(folder.name) },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable {
+                                        if (selectedFolderId == folder.id) selectedFolderId = null
+                                        onDeleteFolder(folder.id)
+                                    }
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
 
             if (filtered.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = stringResource(R.string.empty_library),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoStories,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.empty_library),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 180.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    columns = GridCells.Adaptive(minSize = 168.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(bottom = 96.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(filtered, key = { it.id }) { nb ->
-                        NotebookCard(
+                        NotebookBookCard(
                             notebook = nb,
                             onClick = { onOpenNotebook(nb) },
+                            onRename = { pendingRename = nb },
+                            onMove = { pendingMove = nb },
                             onDelete = { pendingDelete = nb }
                         )
                     }
@@ -156,7 +276,33 @@ fun LibraryScreen(
             onDismiss = { showNewDialog = false },
             onConfirm = { title, tpl, color ->
                 showNewDialog = false
-                onCreateNotebook(title, tpl, color)
+                onCreateNotebook(title, tpl, color, selectedFolderId)
+            }
+        )
+    }
+
+    if (showFolderDialog) {
+        var folderName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showFolderDialog = false },
+            title = { Text(stringResource(R.string.new_folder)) },
+            text = {
+                OutlinedTextField(
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    placeholder = { Text(stringResource(R.string.folder_name_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (folderName.isNotBlank()) onCreateFolder(folderName)
+                    showFolderDialog = false
+                }) { Text(stringResource(R.string.create)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFolderDialog = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -167,6 +313,56 @@ fun LibraryScreen(
             onSelectLanguage = {
                 showSettingsDialog = false
                 onSelectLanguage(it)
+            }
+        )
+    }
+
+    pendingRename?.let { nb ->
+        var newTitle by remember(nb.id) { mutableStateOf(nb.title) }
+        AlertDialog(
+            onDismissRequest = { pendingRename = null },
+            title = { Text(stringResource(R.string.rename)) },
+            text = {
+                OutlinedTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (newTitle.isNotBlank()) onRenameNotebook(nb, newTitle.trim())
+                    pendingRename = null
+                }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRename = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+
+    pendingMove?.let { nb ->
+        AlertDialog(
+            onDismissRequest = { pendingMove = null },
+            title = { Text(stringResource(R.string.move_to_folder)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { onMoveNotebook(nb, null); pendingMove = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.no_folder)) }
+                    folders.forEach { f ->
+                        FilledTonalButton(
+                            onClick = { onMoveNotebook(nb, f.id); pendingMove = null },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(f.name) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { pendingMove = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -192,6 +388,139 @@ fun LibraryScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun NotebookBookCard(
+    notebook: Notebook,
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val dateStr = remember(notebook.updatedAt) {
+        SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(notebook.updatedAt))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        // Realistic book-proportioned cover with left spine band
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.76f)
+                .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp))
+                .background(Color(notebook.coverColorArgb))
+                .border(
+                    1.dp,
+                    Color.White.copy(alpha = 0.08f),
+                    RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp)
+                )
+        ) {
+            // Subtle book spine strip
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(12.dp)
+                    .background(Color.Black.copy(alpha = 0.24f))
+                    .align(Alignment.CenterStart)
+            )
+
+            // PDF or Notebook badge
+            Surface(
+                color = Color.Black.copy(alpha = 0.34f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 20.dp, top = 12.dp)
+            ) {
+                Text(
+                    text = if (notebook.pdfFileName != null) "PDF" else "NOTE",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+
+            // 3-dot overflow menu
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+            ) {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.rename)) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = { menuExpanded = false; onRename() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.move_to_folder)) },
+                        leadingIcon = { Icon(Icons.Rounded.DriveFileMove, contentDescription = null) },
+                        onClick = { menuExpanded = false; onMove() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = { menuExpanded = false; onDelete() }
+                    )
+                }
+            }
+
+            // Cover title emblem inside cover
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 22.dp, end = 14.dp, bottom = 16.dp)
+            ) {
+                Text(
+                    text = notebook.title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.pages_count, notebook.pages.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = dateStr,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+            )
+        }
     }
 }
 
@@ -268,75 +597,6 @@ private fun SettingsDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
-}
-
-@Composable
-private fun NotebookCard(
-    notebook: Notebook,
-    onClick: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(110.dp)
-                    .background(Color(notebook.coverColorArgb))
-                    .padding(12.dp)
-            ) {
-                if (notebook.pdfFileName != null) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.align(Alignment.TopStart)
-                    ) {
-                        Text(
-                            text = "PDF",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = notebook.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.pages_count, notebook.pages.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
 }
 
 @Composable

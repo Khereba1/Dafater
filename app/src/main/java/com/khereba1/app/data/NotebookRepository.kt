@@ -25,32 +25,53 @@ class NotebookRepository(private val context: Context) {
     private val strokesDir: File get() = File(rootDir, "strokes").apply { mkdirs() }
     private val indexFile: File get() = File(rootDir, "library.json")
 
-    suspend fun loadNotebooks(): List<Notebook> = withContext(Dispatchers.IO) {
-        if (!indexFile.exists()) return@withContext emptyList()
+    suspend fun loadLibrary(): LibraryIndex = withContext(Dispatchers.IO) {
+        if (!indexFile.exists()) return@withContext LibraryIndex()
         runCatching {
-            json.decodeFromString<LibraryIndex>(indexFile.readText()).notebooks
-                .sortedByDescending { it.updatedAt }
+            val idx = json.decodeFromString<LibraryIndex>(indexFile.readText())
+            idx.copy(notebooks = idx.notebooks.sortedByDescending { it.updatedAt })
         }.onFailure { AppLog.log("REPO", "Failed to load index", it) }
-            .getOrDefault(emptyList())
+            .getOrDefault(LibraryIndex())
     }
 
-    private fun saveIndexSync(list: List<Notebook>) {
+    suspend fun loadNotebooks(): List<Notebook> = loadLibrary().notebooks
+
+    private fun saveIndexSync(index: LibraryIndex) {
         runCatching {
             val tmp = File(rootDir, "library.json.tmp")
-            tmp.writeText(json.encodeToString(LibraryIndex(list)))
+            tmp.writeText(json.encodeToString(index))
             tmp.renameTo(indexFile)
         }.onFailure { AppLog.log("REPO", "Failed to save index", it) }
+    }
+
+    suspend fun createFolder(name: String): Folder = withContext(Dispatchers.IO) {
+        val lib = loadLibrary()
+        val f = Folder(id = UUID.randomUUID().toString(), name = name.trim().ifEmpty { "Folder" })
+        saveIndexSync(lib.copy(folders = lib.folders + f))
+        f
+    }
+
+    suspend fun deleteFolder(folderId: String) = withContext(Dispatchers.IO) {
+        val lib = loadLibrary()
+        val updatedFolders = lib.folders.filterNot { it.id == folderId }
+        val updatedNotebooks = lib.notebooks.map {
+            if (it.folderId == folderId) it.copy(folderId = null) else it
+        }
+        saveIndexSync(LibraryIndex(updatedFolders, updatedNotebooks))
     }
 
     suspend fun createNotebook(
         title: String,
         template: PaperTemplate,
-        coverColorArgb: Long
+        coverColorArgb: Long,
+        folderId: String? = null
     ): Notebook = withContext(Dispatchers.IO) {
+        val lib = loadLibrary()
         val nb = Notebook(
             id = UUID.randomUUID().toString(),
             title = title.ifBlank { "دفتر جديد" },
             coverColorArgb = coverColorArgb,
+            folderId = folderId,
             pdfFileName = null,
             pages = listOf(
                 PageMeta(
@@ -62,13 +83,11 @@ class NotebookRepository(private val context: Context) {
             lastPageIndex = 0,
             updatedAt = System.currentTimeMillis()
         )
-        val all = loadNotebooks().toMutableList()
-        all.add(0, nb)
-        saveIndexSync(all)
+        saveIndexSync(lib.copy(notebooks = listOf(nb) + lib.notebooks))
         nb
     }
 
-    suspend fun importPdf(uri: Uri, coverColorArgb: Long): Notebook? = withContext(Dispatchers.IO) {
+    suspend fun importPdf(uri: Uri, coverColorArgb: Long, folderId: String? = null): Notebook? = withContext(Dispatchers.IO) {
         val displayName = queryFileName(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF") ?: "PDF"
         val nbId = UUID.randomUUID().toString()
         val destFile = File(pdfsDir, "$nbId.pdf")
@@ -104,32 +123,33 @@ class NotebookRepository(private val context: Context) {
             )
         }
 
+        val lib = loadLibrary()
         val nb = Notebook(
             id = nbId,
             title = displayName,
             coverColorArgb = coverColorArgb,
+            folderId = folderId,
             pdfFileName = destFile.name,
             pages = pages,
             lastPageIndex = 0,
             updatedAt = System.currentTimeMillis()
         )
-        val all = loadNotebooks().toMutableList()
-        all.add(0, nb)
-        saveIndexSync(all)
+        saveIndexSync(lib.copy(notebooks = listOf(nb) + lib.notebooks))
         nb
     }
 
     suspend fun updateNotebook(updated: Notebook) = withContext(Dispatchers.IO) {
-        val all = loadNotebooks().toMutableList()
-        val idx = all.indexOfFirst { it.id == updated.id }
+        val lib = loadLibrary()
+        val list = lib.notebooks.toMutableList()
+        val idx = list.indexOfFirst { it.id == updated.id }
         val stamped = updated.copy(updatedAt = System.currentTimeMillis())
-        if (idx >= 0) all[idx] = stamped else all.add(0, stamped)
-        saveIndexSync(all)
+        if (idx >= 0) list[idx] = stamped else list.add(0, stamped)
+        saveIndexSync(lib.copy(notebooks = list))
     }
 
     suspend fun deleteNotebook(nb: Notebook) = withContext(Dispatchers.IO) {
-        val all = loadNotebooks().filterNot { it.id == nb.id }
-        saveIndexSync(all)
+        val lib = loadLibrary()
+        saveIndexSync(lib.copy(notebooks = lib.notebooks.filterNot { it.id == nb.id }))
         nb.pdfFileName?.let { File(pdfsDir, it).delete() }
         nb.pages.forEach { File(strokesDir, "${it.id}.json").delete() }
     }
@@ -140,22 +160,22 @@ class NotebookRepository(private val context: Context) {
         return if (f.exists()) f else null
     }
 
-    suspend fun loadPageStrokes(pageId: String): List<Stroke> = withContext(Dispatchers.IO) {
+    suspend fun loadPageData(pageId: String): PageStrokesFile = withContext(Dispatchers.IO) {
         val f = File(strokesDir, "$pageId.json")
-        if (!f.exists()) return@withContext emptyList()
+        if (!f.exists()) return@withContext PageStrokesFile()
         runCatching {
-            json.decodeFromString<PageStrokesFile>(f.readText()).strokes
-        }.onFailure { AppLog.log("REPO", "Load strokes failed for $pageId", it) }
-            .getOrDefault(emptyList())
+            json.decodeFromString<PageStrokesFile>(f.readText())
+        }.onFailure { AppLog.log("REPO", "Load page data failed for $pageId", it) }
+            .getOrDefault(PageStrokesFile())
     }
 
-    suspend fun savePageStrokes(pageId: String, strokes: List<Stroke>) = withContext(Dispatchers.IO) {
+    suspend fun savePageData(pageId: String, data: PageStrokesFile) = withContext(Dispatchers.IO) {
         runCatching {
             val f = File(strokesDir, "$pageId.json")
             val tmp = File(strokesDir, "$pageId.json.tmp")
-            tmp.writeText(json.encodeToString(PageStrokesFile(strokes)))
+            tmp.writeText(json.encodeToString(data))
             tmp.renameTo(f)
-        }.onFailure { AppLog.log("REPO", "Save strokes failed for $pageId", it) }
+        }.onFailure { AppLog.log("REPO", "Save page data failed for $pageId", it) }
     }
 
     private fun queryFileName(uri: Uri): String? {

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.khereba1.app.data.LibraryIndex
 import com.khereba1.app.data.Notebook
 import com.khereba1.app.data.NotebookRepository
 import com.khereba1.app.engine.PdfExporter
@@ -36,9 +37,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var darkTheme by remember { mutableStateOf(true) }
-            var notebooks by remember { mutableStateOf<List<Notebook>>(emptyList()) }
+            var library by remember { mutableStateOf(LibraryIndex()) }
             var activeNotebook by remember { mutableStateOf<Notebook?>(null) }
             var pendingExportNotebook by remember { mutableStateOf<Notebook?>(null) }
+            var pendingImportFolderId by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(activeNotebook) {
@@ -53,11 +55,11 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                notebooks = repo.loadNotebooks()
+                library = repo.loadLibrary()
                 if (initialPdfUri != null) {
-                    val imported = repo.importPdf(initialPdfUri, 0xFF0F766E)
+                    val imported = repo.importPdf(initialPdfUri, 0xFF0F766EL, null)
                     if (imported != null) {
-                        notebooks = repo.loadNotebooks()
+                        library = repo.loadLibrary()
                         activeNotebook = imported
                     }
                 }
@@ -66,11 +68,13 @@ class MainActivity : ComponentActivity() {
             val importPdfLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri ->
+                val fId = pendingImportFolderId
+                pendingImportFolderId = null
                 if (uri != null) {
                     scope.launch {
-                        val nb = repo.importPdf(uri, 0xFF0F766E)
+                        val nb = repo.importPdf(uri, 0xFF0F766EL, fId)
                         if (nb != null) {
-                            notebooks = repo.loadNotebooks()
+                            library = repo.loadLibrary()
                             activeNotebook = nb
                         } else {
                             Toast.makeText(this@MainActivity, getString(R.string.import_failed), Toast.LENGTH_SHORT).show()
@@ -100,7 +104,8 @@ class MainActivity : ComponentActivity() {
                 val openNb = activeNotebook
                 if (openNb == null) {
                     LibraryScreen(
-                        notebooks = notebooks,
+                        folders = library.folders,
+                        notebooks = library.notebooks,
                         darkTheme = darkTheme,
                         onToggleTheme = { darkTheme = !darkTheme },
                         onSelectLanguage = { lang ->
@@ -108,20 +113,45 @@ class MainActivity : ComponentActivity() {
                             recreate()
                         },
                         onOpenNotebook = { activeNotebook = it },
-                        onCreateNotebook = { title, tpl, color ->
+                        onCreateNotebook = { title, tpl, color, fId ->
                             scope.launch {
-                                val nb = repo.createNotebook(title, tpl, color)
-                                notebooks = repo.loadNotebooks()
+                                val nb = repo.createNotebook(title, tpl, color, fId)
+                                library = repo.loadLibrary()
                                 activeNotebook = nb
                             }
                         },
-                        onImportPdf = {
+                        onImportPdf = { fId ->
+                            pendingImportFolderId = fId
                             importPdfLauncher.launch(arrayOf("application/pdf"))
+                        },
+                        onRenameNotebook = { nb, newTitle ->
+                            scope.launch {
+                                repo.updateNotebook(nb.copy(title = newTitle))
+                                library = repo.loadLibrary()
+                            }
+                        },
+                        onMoveNotebook = { nb, folderId ->
+                            scope.launch {
+                                repo.updateNotebook(nb.copy(folderId = folderId))
+                                library = repo.loadLibrary()
+                            }
                         },
                         onDeleteNotebook = { nb ->
                             scope.launch {
                                 repo.deleteNotebook(nb)
-                                notebooks = repo.loadNotebooks()
+                                library = repo.loadLibrary()
+                            }
+                        },
+                        onCreateFolder = { name ->
+                            scope.launch {
+                                repo.createFolder(name)
+                                library = repo.loadLibrary()
+                            }
+                        },
+                        onDeleteFolder = { fId ->
+                            scope.launch {
+                                repo.deleteFolder(fId)
+                                library = repo.loadLibrary()
                             }
                         }
                     )
@@ -131,7 +161,7 @@ class MainActivity : ComponentActivity() {
                         repo = repo,
                         onBack = {
                             activeNotebook = null
-                            scope.launch { notebooks = repo.loadNotebooks() }
+                            scope.launch { library = repo.loadLibrary() }
                         },
                         onExportPdf = { nb ->
                             pendingExportNotebook = nb

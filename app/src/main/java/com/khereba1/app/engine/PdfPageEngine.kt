@@ -2,6 +2,8 @@ package com.khereba1.app.engine
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.khereba1.app.AppLog
@@ -11,6 +13,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
+
+data class PdfTile(
+    val bitmap: Bitmap,
+    val normRect: RectF // Normalized [0..1] portion of the PDF page covered by this sharp tile
+)
 
 class PdfPageEngine(private val pdfFile: File) {
 
@@ -41,21 +48,68 @@ class PdfPageEngine(private val pdfFile: File) {
         }
     }
 
-    suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun renderFullPage(pageIndex: Int, targetWidthPx: Int): Bitmap? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val r = ensureOpen() ?: return@withLock null
             if (pageIndex !in 0 until r.pageCount) return@withLock null
             runCatching {
                 r.openPage(pageIndex).use { page ->
-                    val clampedW = targetWidthPx.coerceIn(400, 3000)
+                    val clampedW = targetWidthPx.coerceIn(480, 2200)
                     val aspect = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.4142f
-                    val targetH = (clampedW * aspect).roundToInt().coerceAtLeast(400)
+                    val targetH = (clampedW * aspect).roundToInt().coerceAtLeast(480)
                     val bmp = Bitmap.createBitmap(clampedW, targetH, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     bmp
                 }
-            }.onFailure { AppLog.log("PDF", "Render page $pageIndex failed", it) }.getOrNull()
+            }.onFailure { AppLog.log("PDF", "Render full page $pageIndex failed", it) }.getOrNull()
+        }
+    }
+
+    /**
+     * Renders ONLY the visible zoomed region [normRect] at crisp native pixel density.
+     * Stays razor-sharp at 2x, 4x, 6x, or 8x zoom while keeping RAM usage tiny!
+     */
+    suspend fun renderSharpTile(
+        pageIndex: Int,
+        normRect: RectF,
+        maxTileDimPx: Int
+    ): PdfTile? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val r = ensureOpen() ?: return@withLock null
+            if (pageIndex !in 0 until r.pageCount) return@withLock null
+            runCatching {
+                val clamped = RectF(
+                    normRect.left.coerceIn(0f, 0.98f),
+                    normRect.top.coerceIn(0f, 0.98f),
+                    normRect.right.coerceIn(0.02f, 1f),
+                    normRect.bottom.coerceIn(0.02f, 1f)
+                )
+                if (clamped.width() <= 0.01f || clamped.height() <= 0.01f) return@runCatching null
+
+                r.openPage(pageIndex).use { page ->
+                    val srcW = page.width.toFloat()
+                    val srcH = page.height.toFloat()
+                    val regionSrcW = srcW * clamped.width()
+                    val regionSrcH = srcH * clamped.height()
+
+                    val cap = maxTileDimPx.coerceIn(800, 2400).toFloat()
+                    val scale = if (regionSrcW >= regionSrcH) cap / regionSrcW else cap / regionSrcH
+
+                    val bmpW = (regionSrcW * scale).roundToInt().coerceIn(64, 2400)
+                    val bmpH = (regionSrcH * scale).roundToInt().coerceIn(64, 2400)
+
+                    val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(Color.WHITE)
+
+                    val matrix = Matrix().apply {
+                        postTranslate(-clamped.left * srcW, -clamped.top * srcH)
+                        postScale(scale, scale)
+                    }
+                    page.render(bmp, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    PdfTile(bmp, clamped)
+                }
+            }.onFailure { AppLog.log("PDF", "Render tile $pageIndex failed", it) }.getOrNull()
         }
     }
 

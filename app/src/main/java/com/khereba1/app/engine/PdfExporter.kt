@@ -38,7 +38,7 @@ object PdfExporter {
 
             try {
                 notebook.pages.forEachIndexed { i, pageMeta ->
-                    val strokes = repo.loadPageStrokes(pageMeta.id)
+                    val pageData = repo.loadPageData(pageMeta.id)
 
                     val pageW = 1200
                     var pageH = (pageW * PaperTemplateRenderer.A4_RATIO).roundToInt()
@@ -50,7 +50,7 @@ object PdfExporter {
                             renderer.openPage(idx).use { srcPage ->
                                 val aspect = if (srcPage.width > 0) srcPage.height.toFloat() / srcPage.width.toFloat() else PaperTemplateRenderer.A4_RATIO
                                 pageH = (pageW * aspect).roundToInt()
-                                val renderW = 1600
+                                val renderW = 1800
                                 val renderH = (renderW * aspect).roundToInt()
                                 pdfBitmap = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888).apply {
                                     eraseColor(Color.WHITE)
@@ -71,8 +71,11 @@ object PdfExporter {
                         PaperTemplateRenderer.drawTemplate(canvas, pageW, pageH, pageMeta.template)
                     }
 
-                    strokes.forEach { stroke ->
+                    pageData.strokes.forEach { stroke ->
                         PaperTemplateRenderer.drawStroke(canvas, stroke, pageW.toFloat(), pageH.toFloat())
+                    }
+                    pageData.texts.forEach { note ->
+                        PaperTemplateRenderer.drawTextAnnotation(canvas, note, pageW.toFloat(), pageH.toFloat())
                     }
 
                     pdfDoc.finishPage(outPage)

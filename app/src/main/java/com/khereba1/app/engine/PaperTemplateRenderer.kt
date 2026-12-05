@@ -4,10 +4,17 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import com.khereba1.app.data.PaperTemplate
+import com.khereba1.app.data.ShapeKind
 import com.khereba1.app.data.Stroke
+import com.khereba1.app.data.TextAnnotation
 import com.khereba1.app.data.ToolType
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 object PaperTemplateRenderer {
 
@@ -21,11 +28,11 @@ object PaperTemplateRenderer {
         canvas.drawColor(Color.rgb(252, 252, 250))
 
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(38, 15, 23, 42)
+            color = Color.argb(36, 15, 23, 42)
             strokeWidth = max(1f, w / 900f)
         }
         val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(90, 20, 184, 166)
+            color = Color.argb(95, 20, 184, 166)
             strokeWidth = max(1.8f, w / 520f)
         }
 
@@ -59,7 +66,7 @@ object PaperTemplateRenderer {
             PaperTemplate.DOTTED -> {
                 val step = w / 24f
                 val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(70, 15, 23, 42)
+                    color = Color.argb(72, 15, 23, 42)
                     style = Paint.Style.FILL
                 }
                 val r = max(1.5f, w / 550f)
@@ -105,13 +112,22 @@ object PaperTemplateRenderer {
             strokeJoin = Paint.Join.ROUND
             strokeWidth = max(1.2f, stroke.widthPx * scale)
             if (stroke.tool == ToolType.HIGHLIGHTER) {
-                alpha = 92
+                alpha = 90
             }
+        }
+
+        if (stroke.tool == ToolType.SHAPE && stroke.shapeKind != null && pts.size >= 2) {
+            val x1 = pts.first().x * pageW
+            val y1 = pts.first().y * pageH
+            val x2 = pts.last().x * pageW
+            val y2 = pts.last().y * pageH
+            drawShape(canvas, stroke.shapeKind, x1, y1, x2, y2, paint)
+            return
         }
 
         if (pts.size == 1) {
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(pts[0].x * pageW, pts[0].y * pageH, paint.strokeWidth / 2f, paint)
+            canvas.drawCircle(pts[0].x * pageW, pts[0].y * pageH, paint.strokeWidth * 0.5f, paint)
             return
         }
 
@@ -127,5 +143,52 @@ object PaperTemplateRenderer {
         val last = pts.last()
         path.lineTo(last.x * pageW, last.y * pageH)
         canvas.drawPath(path, paint)
+    }
+
+    fun drawShape(
+        canvas: Canvas,
+        kind: ShapeKind,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        paint: Paint
+    ) {
+        when (kind) {
+            ShapeKind.LINE -> canvas.drawLine(x1, y1, x2, y2, paint)
+            ShapeKind.ARROW -> {
+                canvas.drawLine(x1, y1, x2, y2, paint)
+                val angle = atan2((y2 - y1).toDouble(), (x2 - x1).toDouble())
+                val headLen = max(16f, paint.strokeWidth * 4.2f)
+                val a1 = angle - Math.toRadians(28.0)
+                val a2 = angle + Math.toRadians(28.0)
+                canvas.drawLine(x2, y2, (x2 - headLen * cos(a1)).toFloat(), (y2 - headLen * sin(a1)).toFloat(), paint)
+                canvas.drawLine(x2, y2, (x2 - headLen * cos(a2)).toFloat(), (y2 - headLen * sin(a2)).toFloat(), paint)
+            }
+            ShapeKind.RECT -> {
+                val rect = RectF(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+                canvas.drawRoundRect(rect, paint.strokeWidth, paint.strokeWidth, paint)
+            }
+            ShapeKind.OVAL -> {
+                val rect = RectF(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+                canvas.drawOval(rect, paint)
+            }
+        }
+    }
+
+    fun drawTextAnnotation(canvas: Canvas, note: TextAnnotation, pageW: Float, pageH: Float) {
+        val scale = pageW / LOGICAL_WIDTH
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = note.colorArgb.toInt()
+            textSize = max(12f, note.sizeSp * scale)
+            isFakeBoldText = false
+        }
+        val x = note.x * pageW
+        var y = note.y * pageH
+        val lineH = paint.textSize * 1.32f
+        note.text.lines().forEach { line ->
+            canvas.drawText(line, x, y, paint)
+            y += lineH
+        }
     }
 }

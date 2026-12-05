@@ -2,6 +2,7 @@ package com.khereba1.app.ui.editor
 
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -106,6 +107,15 @@ fun EditorScreen(
     var canvasViewRef by remember { mutableStateOf<NoteCanvasView?>(null) }
     var tileJob by remember { mutableStateOf<Job?>(null) }
 
+    // If a popover or selection is open, Back closes it first; otherwise MainActivity's BackHandler returns to Library
+    BackHandler(enabled = showStyleTray || showPageStrip || selectedCount > 0) {
+        when {
+            selectedCount > 0 -> canvasViewRef?.clearSelection()
+            showStyleTray -> showStyleTray = false
+            showPageStrip -> showPageStrip = false
+        }
+    }
+
     val pdfEngine = remember(notebook.id, notebook.pdfFileName) {
         repo.getPdfFile(notebook)?.let { PdfPageEngine(it) }
     }
@@ -144,12 +154,18 @@ fun EditorScreen(
     val colorsList = if (tool == ToolType.HIGHLIGHTER) HighlightColors else PenColors
     val wristGuardPx = with(density) { if (wristGuardEnabled) wristGuardHeightDp.dp.toPx() else 0f }
 
+    // Always use crisp dark HUD surface with bright onSurface icons over the dark canvas
+    val hudBg = Color(0xFF131C21).copy(alpha = 0.95f)
+    val hudFg = Color(0xFFE2E8F0)
+    val hudMuted = Color(0xFF64748B)
+    val hudBorder = Color(0xFF283640)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0F12))
     ) {
-        // 1. FULL-SCREEN RAZOR-SHARP CANVAS (handles Wrist Guard multi-touch palm rejection natively!)
+        // 1. FULL-SCREEN RAZOR-SHARP CANVAS
         AndroidView(
             factory = { ctx ->
                 NoteCanvasView(ctx).apply {
@@ -196,7 +212,7 @@ fun EditorScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. WRIST GUARD RESIZE HANDLE ONLY (positioned at the top edge of the guard; palm area itself stays in NoteCanvasView!)
+        // 2. WRIST GUARD RESIZE HANDLE ONLY
         if (wristGuardEnabled) {
             Box(
                 modifier = Modifier
@@ -232,32 +248,33 @@ fun EditorScreen(
             }
         }
 
-        // 3. MINIMAL TOP HUD BAR
+        // 3. MINIMAL TOP HUD BAR (High-contrast bright icons!)
         AnimatedVisibility(
             visible = uiVisible,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                tonalElevation = 4.dp,
-                shadowElevation = 4.dp,
+                color = hudBg,
+                contentColor = hudFg,
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                    .border(1.dp, hudBorder, RoundedCornerShape(16.dp))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = hudFg)
                     }
                     Text(
                         text = notebook.title,
+                        color = hudFg,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -268,7 +285,8 @@ fun EditorScreen(
                     if (zoomScale > 1.04f || zoomScale < 0.96f) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            color = Color(0xFF115E59),
+                            contentColor = Color(0xFFCCFBF1),
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .clickable { canvasViewRef?.resetZoom() }
@@ -276,7 +294,6 @@ fun EditorScreen(
                             Text(
                                 text = "${(zoomScale * 100).roundToInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -284,7 +301,8 @@ fun EditorScreen(
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = Color(0xFF1E293B),
+                        contentColor = hudFg,
                         modifier = Modifier.clickable { showPageStrip = !showPageStrip }
                     ) {
                         Row(
@@ -296,10 +314,16 @@ fun EditorScreen(
                                 onClick = { pageIdx-- },
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.ChevronLeft,
+                                    contentDescription = null,
+                                    tint = if (pageIdx > 0) hudFg else hudMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                             Text(
                                 text = "${pageIdx + 1} / ${notebook.pages.size}",
+                                color = hudFg,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -309,7 +333,12 @@ fun EditorScreen(
                                 onClick = { pageIdx++ },
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = if (pageIdx < notebook.pages.lastIndex) hudFg else hudMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
@@ -328,7 +357,12 @@ fun EditorScreen(
                         },
                         modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.Rounded.Undo,
+                            contentDescription = null,
+                            tint = if (historyPos > 0) hudFg else hudMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                     IconButton(
                         enabled = historyPos < history.lastIndex,
@@ -342,12 +376,17 @@ fun EditorScreen(
                         },
                         modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Rounded.Redo, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.Rounded.Redo,
+                            contentDescription = null,
+                            tint = if (historyPos < history.lastIndex) hudFg else hudMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
 
                     Box {
                         IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.MoreVert, contentDescription = null, tint = hudFg, modifier = Modifier.size(20.dp))
                         }
                         DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
                             DropdownMenuItem(
@@ -381,7 +420,7 @@ fun EditorScreen(
                     }
 
                     IconButton(onClick = { uiVisible = false; showStyleTray = false }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = null, tint = hudFg, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -415,12 +454,12 @@ fun EditorScreen(
                 AnimatedVisibility(visible = showStyleTray) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                        tonalElevation = 6.dp,
+                        color = hudBg,
+                        contentColor = hudFg,
                         shadowElevation = 6.dp,
                         modifier = Modifier
                             .width(220.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            .border(1.dp, hudBorder, RoundedCornerShape(18.dp))
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -447,10 +486,10 @@ fun EditorScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            ShapeIconBtn(shapeKind == ShapeKind.LINE, Icons.Rounded.HorizontalRule) { shapeKind = ShapeKind.LINE }
-                                            ShapeIconBtn(shapeKind == ShapeKind.ARROW, Icons.Rounded.ArrowOutward) { shapeKind = ShapeKind.ARROW }
-                                            ShapeIconBtn(shapeKind == ShapeKind.RECT, Icons.Rounded.CropSquare) { shapeKind = ShapeKind.RECT }
-                                            ShapeIconBtn(shapeKind == ShapeKind.OVAL, Icons.Rounded.RadioButtonUnchecked) { shapeKind = ShapeKind.OVAL }
+                                            ShapeIconBtn(shapeKind == ShapeKind.LINE, Icons.Rounded.HorizontalRule, hudFg) { shapeKind = ShapeKind.LINE }
+                                            ShapeIconBtn(shapeKind == ShapeKind.ARROW, Icons.Rounded.ArrowOutward, hudFg) { shapeKind = ShapeKind.ARROW }
+                                            ShapeIconBtn(shapeKind == ShapeKind.RECT, Icons.Rounded.CropSquare, hudFg) { shapeKind = ShapeKind.RECT }
+                                            ShapeIconBtn(shapeKind == ShapeKind.OVAL, Icons.Rounded.RadioButtonUnchecked, hudFg) { shapeKind = ShapeKind.OVAL }
                                         }
                                     }
                                     val rows = colorsList.chunked(4)
@@ -468,7 +507,7 @@ fun EditorScreen(
                                                         .background(Color(c))
                                                         .border(
                                                             width = if (sel) 2.5.dp else 1.dp,
-                                                            color = if (sel) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.45f),
+                                                            color = if (sel) Color(0xFF14B8A6) else Color.Gray.copy(alpha = 0.5f),
                                                             shape = CircleShape
                                                         )
                                                         .clickable {
@@ -492,10 +531,10 @@ fun EditorScreen(
 
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    tonalElevation = 6.dp,
+                    color = hudBg,
+                    contentColor = hudFg,
                     shadowElevation = 6.dp,
-                    modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                    modifier = Modifier.border(1.dp, hudBorder, RoundedCornerShape(24.dp))
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -505,7 +544,7 @@ fun EditorScreen(
                         Icon(
                             Icons.Rounded.DragHandle,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = hudMuted,
                             modifier = Modifier
                                 .size(22.dp)
                                 .pointerInput(Unit) {
@@ -517,26 +556,26 @@ fun EditorScreen(
                                 }
                         )
 
-                        DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit) {
+                        DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit, hudFg) {
                             if (tool == ToolType.PEN) showStyleTray = !showStyleTray else { tool = ToolType.PEN; showStyleTray = false }
                         }
-                        DockToolButton(tool == ToolType.HIGHLIGHTER, Icons.Rounded.Brush) {
+                        DockToolButton(tool == ToolType.HIGHLIGHTER, Icons.Rounded.Brush, hudFg) {
                             if (tool == ToolType.HIGHLIGHTER) showStyleTray = !showStyleTray else { tool = ToolType.HIGHLIGHTER; showStyleTray = false }
                         }
-                        DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category) {
+                        DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category, hudFg) {
                             if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = true }
                         }
-                        DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields) {
+                        DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
                             tool = ToolType.TEXT; showStyleTray = false
                         }
-                        DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture) {
+                        DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture, hudFg) {
                             tool = ToolType.LASSO; showStyleTray = false
                             Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
                         }
-                        DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare) {
+                        DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
                             tool = ToolType.LASER; showStyleTray = false
                         }
-                        DockToolButton(tool == ToolType.ERASER, Icons.Rounded.AutoFixOff) {
+                        DockToolButton(tool == ToolType.ERASER, Icons.Rounded.AutoFixOff, hudFg) {
                             if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
                         }
 
@@ -546,11 +585,11 @@ fun EditorScreen(
                                 .size(22.dp)
                                 .clip(CircleShape)
                                 .background(Color(activeColor))
-                                .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
                                 .clickable { showStyleTray = !showStyleTray }
                         )
 
-                        HorizontalDivider(modifier = Modifier.width(24.dp))
+                        HorizontalDivider(modifier = Modifier.width(24.dp), color = hudBorder)
 
                         IconButton(
                             onClick = {
@@ -563,14 +602,13 @@ fun EditorScreen(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (oneFingerDraw) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                    if (oneFingerDraw) Color(0xFF115E59) else Color.Transparent
                                 )
                         ) {
                             Icon(
                                 imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
                                 contentDescription = null,
-                                tint = if (oneFingerDraw) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (oneFingerDraw) Color(0xFFCCFBF1) else hudMuted,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -581,14 +619,13 @@ fun EditorScreen(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (wristGuardEnabled) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                    if (wristGuardEnabled) Color(0xFF115E59) else Color.Transparent
                                 )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.BackHand,
                                 contentDescription = null,
-                                tint = if (wristGuardEnabled) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (wristGuardEnabled) Color(0xFFCCFBF1) else hudMuted,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -597,7 +634,7 @@ fun EditorScreen(
             }
         }
 
-        // 5. PRO LASSO TRANSFORM & ACTION BAR (Scale -, Scale +, Recolor, Duplicate, Delete, Done)
+        // 5. PRO LASSO TRANSFORM & ACTION BAR
         AnimatedVisibility(
             visible = selectedCount > 0,
             modifier = Modifier
@@ -607,18 +644,17 @@ fun EditorScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                tonalElevation = 6.dp,
+                color = hudBg,
+                contentColor = hudFg,
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+                    .border(1.dp, hudBorder, RoundedCornerShape(22.dp))
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    // Quick recolor strip
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -643,25 +679,25 @@ fun EditorScreen(
                             onClick = { canvasViewRef?.scaleSelectedStrokes(0.85f) },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Rounded.ZoomOut, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.ZoomOut, contentDescription = null, tint = hudFg, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = { canvasViewRef?.scaleSelectedStrokes(1.18f) },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = hudFg, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = { canvasViewRef?.duplicateSelectedStrokes() },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(19.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = hudFg, modifier = Modifier.size(19.dp))
                         }
                         IconButton(
                             onClick = { canvasViewRef?.deleteSelectedStrokes() },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(20.dp))
                         }
                         Spacer(Modifier.width(4.dp))
                         FilledTonalButton(
@@ -686,9 +722,12 @@ fun EditorScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                tonalElevation = 4.dp,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                color = hudBg,
+                contentColor = hudFg,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .border(1.dp, hudBorder, RoundedCornerShape(16.dp))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -702,12 +741,12 @@ fun EditorScreen(
                             val isSel = idx == pageIdx
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                color = if (isSel) Color(0xFF14B8A6) else Color(0xFF1E293B),
+                                contentColor = if (isSel) Color(0xFF042F2E) else hudFg,
                                 modifier = Modifier.clickable { pageIdx = idx }
                             ) {
                                 Text(
                                     text = if (p.type == PageType.PDF) "PDF ${idx + 1}" else "${idx + 1}",
-                                    color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                     style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
@@ -719,7 +758,7 @@ fun EditorScreen(
                         onClick = { showAddPageDialog = true },
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = hudFg, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = {
@@ -736,7 +775,7 @@ fun EditorScreen(
                         },
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -747,6 +786,7 @@ fun EditorScreen(
         var noteText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pendingTextPos = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.add_text_title)) },
             text = {
                 OutlinedTextField(
@@ -789,6 +829,7 @@ fun EditorScreen(
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.clear_page)) },
             text = { Text(stringResource(R.string.clear_page_q)) },
             confirmButton = {
@@ -823,6 +864,7 @@ fun EditorScreen(
         )
         AlertDialog(
             onDismissRequest = { showAddPageDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.add_page)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -862,6 +904,7 @@ fun EditorScreen(
 private fun DockToolButton(
     selected: Boolean,
     icon: ImageVector,
+    defaultTint: Color,
     onClick: () -> Unit
 ) {
     IconButton(
@@ -869,12 +912,12 @@ private fun DockToolButton(
         modifier = Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .background(if (selected) Color(0xFF14B8A6) else Color.Transparent)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            tint = if (selected) Color(0xFF042F2E) else defaultTint,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -884,6 +927,7 @@ private fun DockToolButton(
 private fun ShapeIconBtn(
     selected: Boolean,
     icon: ImageVector,
+    defaultTint: Color,
     onClick: () -> Unit
 ) {
     IconButton(
@@ -891,12 +935,12 @@ private fun ShapeIconBtn(
         modifier = Modifier
             .size(38.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .background(if (selected) Color(0xFF115E59) else Color.Transparent)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            tint = if (selected) Color(0xFFCCFBF1) else defaultTint,
             modifier = Modifier.size(20.dp)
         )
     }

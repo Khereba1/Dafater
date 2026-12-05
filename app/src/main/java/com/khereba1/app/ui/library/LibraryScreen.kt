@@ -46,6 +46,7 @@ fun LibraryScreen(
     folders: List<Folder>,
     notebooks: List<Notebook>,
     darkTheme: Boolean,
+    currentLang: String,
     onToggleTheme: () -> Unit,
     onSelectLanguage: (String) -> Unit,
     onOpenNotebook: (Notebook) -> Unit,
@@ -148,33 +149,25 @@ fun LibraryScreen(
         ) {
             Spacer(Modifier.height(6.dp))
 
-            // Search + Type Filter Row
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text(stringResource(R.string.search_hint)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = null)
-                            }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(stringResource(R.string.search_hint)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = null)
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(Modifier.height(12.dp))
 
-            // Filter & Folders Strip
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -285,6 +278,7 @@ fun LibraryScreen(
         var folderName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showFolderDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.new_folder)) },
             text = {
                 OutlinedTextField(
@@ -309,6 +303,7 @@ fun LibraryScreen(
 
     if (showSettingsDialog) {
         SettingsDialog(
+            currentLang = currentLang,
             onDismiss = { showSettingsDialog = false },
             onSelectLanguage = {
                 showSettingsDialog = false
@@ -321,6 +316,7 @@ fun LibraryScreen(
         var newTitle by remember(nb.id) { mutableStateOf(nb.title) }
         AlertDialog(
             onDismissRequest = { pendingRename = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.rename)) },
             text = {
                 OutlinedTextField(
@@ -345,6 +341,7 @@ fun LibraryScreen(
     pendingMove?.let { nb ->
         AlertDialog(
             onDismissRequest = { pendingMove = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.move_to_folder)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -370,6 +367,7 @@ fun LibraryScreen(
     pendingDelete?.let { nb ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(nb.title) },
             text = { Text(stringResource(R.string.delete_notebook_q)) },
             confirmButton = {
@@ -409,7 +407,6 @@ private fun NotebookBookCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        // Realistic book-proportioned cover with left spine band
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -422,7 +419,6 @@ private fun NotebookBookCard(
                     RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp)
                 )
         ) {
-            // Subtle book spine strip
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -431,9 +427,9 @@ private fun NotebookBookCard(
                     .align(Alignment.CenterStart)
             )
 
-            // PDF or Notebook badge
             Surface(
                 color = Color.Black.copy(alpha = 0.34f),
+                contentColor = Color.White,
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -441,14 +437,12 @@ private fun NotebookBookCard(
             ) {
                 Text(
                     text = if (notebook.pdfFileName != null) "PDF" else "NOTE",
-                    color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
 
-            // 3-dot overflow menu
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -484,7 +478,6 @@ private fun NotebookBookCard(
                 }
             }
 
-            // Cover title emblem inside cover
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -526,36 +519,76 @@ private fun NotebookBookCard(
 
 @Composable
 private fun SettingsDialog(
+    currentLang: String,
     onDismiss: () -> Unit,
     onSelectLanguage: (String) -> Unit
 ) {
     var showLog by remember { mutableStateOf(false) }
     var logText by remember { mutableStateOf(AppLog.read()) }
 
+    val langs = listOf(
+        "system" to R.string.lang_system,
+        "ar" to R.string.lang_arabic,
+        "en" to R.string.lang_english
+    )
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(R.string.settings_title)) },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-                Text(stringResource(R.string.language_label), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onSelectLanguage("system") }) {
-                        Text(stringResource(R.string.lang_system))
-                    }
-                    OutlinedButton(onClick = { onSelectLanguage("ar") }) {
-                        Text(stringResource(R.string.lang_arabic))
-                    }
-                    OutlinedButton(onClick = { onSelectLanguage("en") }) {
-                        Text(stringResource(R.string.lang_english))
+                Text(
+                    text = stringResource(R.string.language_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Equal-width single-line language selector pills (never wraps!)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    langs.forEach { (code, res) ->
+                        val selected = currentLang == code
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelectLanguage(code) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Text(
+                                    text = stringResource(res),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     FilledTonalButton(onClick = {
                         logText = AppLog.read()
                         showLog = !showLog
@@ -576,6 +609,7 @@ private fun SettingsDialog(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -618,6 +652,7 @@ private fun NewNotebookDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(R.string.new_notebook)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

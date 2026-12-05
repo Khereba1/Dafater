@@ -4,10 +4,52 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Back subtle page shadow layer -->
+    <path
+        android:fillColor="#134E4A"
+        android:pathData="M31,26 L68,26 C71.3,26 74,28.7 74,32 L74,78 C74,81.3 71.3,84 68,84 L31,84 C27.7,84 25,81.3 25,78 L25,32 C25,28.7 27.7,26 31,26 Z" />
+
+    <!-- Main crisp notebook sheet -->
+    <path
+        android:fillColor="#F0FDFA"
+        android:pathData="M34,23 L66,23 L77,34 L77,76 C77,79.3 74.3,82 71,82 L34,82 C30.7,82 28,79.3 28,76 L28,29 C28,25.7 30.7,23 34,23 Z" />
+
+    <!-- Folded top-right corner -->
+    <path
+        android:fillColor="#99F6E4"
+        android:pathData="M66,23 L66,31 C66,32.7 67.3,34 69,34 L77,34 Z" />
+
+    <!-- Teal notebook spine strip -->
     <path
         android:fillColor="#14B8A6"
-        android:pathData="M32,26h40c4.4,0 8,3.6 8,8v40c0,4.4 -3.6,8 -8,8H32c-2.2,0 -4,-1.8 -4,-4V30c0,-2.2 1.8,-4 4,-4z" />
+        android:pathData="M28,29 C28,25.7 30.7,23 34,23 L37,23 L37,82 L34,82 C30.7,82 28,79.3 28,76 Z" />
+
+    <!-- Subtle ruled lines -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M43,39 L68,39 L68,42 L43,42 Z M43,49 L64,49 L64,52 L43,52 Z M43,59 L56,59 L56,62 L43,62 Z" />
+
+    <!-- Flowing handwritten ink stroke -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,71 C48,66 53,74 59,68"
+        android:strokeWidth="3.2"
+        android:strokeColor="#0F766E"
+        android:strokeLineCap="round" />
+
+    <!-- Stylus pen body (diagonal, bold & modern) -->
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M60.5,67.5 L79.5,48.5 C81.1,46.9 83.7,46.9 85.3,48.5 L86.5,49.7 C88.1,51.3 88.1,53.9 86.5,55.5 L67.5,74.5 Z" />
+
+    <!-- Stylus pen highlight band -->
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M75.5,52.5 L78.3,49.7 L85.3,56.7 L82.5,59.5 Z" />
+
+    <!-- Stylus pen nib -->
     <path
         android:fillColor="#0F171A"
-        android:pathData="M40,42h28v4.5H40zM40,53h24v4.5H40zM40,64h16v4.5H40z" />
+        android:pathData="M60.5,67.5 L67.5,74.5 L57.5,77.5 Z" />
 </vector>

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -34,24 +35,38 @@ class MainActivity : ComponentActivity() {
 
         val repo = NotebookRepository(applicationContext)
         val initialPdfUri = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
+        val savedLang = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("lang", "system") ?: "system"
+        val savedDark = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("dark_theme", true)
 
         setContent {
-            var darkTheme by remember { mutableStateOf(true) }
+            var darkTheme by remember { mutableStateOf(savedDark) }
+            var currentLang by remember { mutableStateOf(savedLang) }
             var library by remember { mutableStateOf(LibraryIndex()) }
             var activeNotebook by remember { mutableStateOf<Notebook?>(null) }
             var pendingExportNotebook by remember { mutableStateOf<Notebook?>(null) }
             var pendingImportFolderId by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
 
-            LaunchedEffect(activeNotebook) {
+            // Sync status bar & navigation bar icon contrast with Light/Dark theme + Editor immersive mode
+            LaunchedEffect(darkTheme, activeNotebook) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (activeNotebook != null) {
+                    controller.isAppearanceLightStatusBars = false
+                    controller.isAppearanceLightNavigationBars = false
                     controller.hide(WindowInsetsCompat.Type.systemBars())
                 } else {
+                    controller.isAppearanceLightStatusBars = !darkTheme
+                    controller.isAppearanceLightNavigationBars = !darkTheme
                     controller.show(WindowInsetsCompat.Type.systemBars())
                 }
+            }
+
+            // System Back button inside Editor returns to Library instead of closing the app
+            BackHandler(enabled = activeNotebook != null) {
+                activeNotebook = null
+                scope.launch { library = repo.loadLibrary() }
             }
 
             LaunchedEffect(Unit) {
@@ -107,8 +122,13 @@ class MainActivity : ComponentActivity() {
                         folders = library.folders,
                         notebooks = library.notebooks,
                         darkTheme = darkTheme,
-                        onToggleTheme = { darkTheme = !darkTheme },
+                        currentLang = currentLang,
+                        onToggleTheme = {
+                            darkTheme = !darkTheme
+                            getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("dark_theme", darkTheme).apply()
+                        },
                         onSelectLanguage = { lang ->
+                            currentLang = lang
                             getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("lang", lang).apply()
                             recreate()
                         },

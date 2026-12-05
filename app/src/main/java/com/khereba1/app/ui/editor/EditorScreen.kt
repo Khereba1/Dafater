@@ -81,7 +81,12 @@ fun EditorScreen(
     var penColor by remember { mutableLongStateOf(PenColors.first()) }
     var hlColor by remember { mutableLongStateOf(HighlightColors.first()) }
     var widthPx by remember { mutableFloatStateOf(5.5f) }
+
+    // Eraser & Laser modes
+    var eraserPartialMode by remember { mutableStateOf(false) }
     var eraserHlOnly by remember { mutableStateOf(false) }
+    var eraserSizeNorm by remember { mutableFloatStateOf(0.025f) }
+    var laserDotOnly by remember { mutableStateOf(false) }
 
     var oneFingerDraw by remember { mutableStateOf(true) }
     var wristGuardEnabled by remember { mutableStateOf(false) }
@@ -107,7 +112,6 @@ fun EditorScreen(
     var canvasViewRef by remember { mutableStateOf<NoteCanvasView?>(null) }
     var tileJob by remember { mutableStateOf<Job?>(null) }
 
-    // If a popover or selection is open, Back closes it first; otherwise MainActivity's BackHandler returns to Library
     BackHandler(enabled = showStyleTray || showPageStrip || selectedCount > 0) {
         when {
             selectedCount > 0 -> canvasViewRef?.clearSelection()
@@ -154,7 +158,6 @@ fun EditorScreen(
     val colorsList = if (tool == ToolType.HIGHLIGHTER) HighlightColors else PenColors
     val wristGuardPx = with(density) { if (wristGuardEnabled) wristGuardHeightDp.dp.toPx() else 0f }
 
-    // Always use crisp dark HUD surface with bright onSurface icons over the dark canvas
     val hudBg = Color(0xFF131C21).copy(alpha = 0.95f)
     val hudFg = Color(0xFFE2E8F0)
     val hudMuted = Color(0xFF64748B)
@@ -178,7 +181,10 @@ fun EditorScreen(
                 view.currentColorArgb = activeColor
                 view.currentWidthPx = widthPx
                 view.oneFingerDrawEnabled = oneFingerDraw
+                view.eraserPartialMode = eraserPartialMode
                 view.eraserHighlighterOnly = eraserHlOnly
+                view.eraserSizeNorm = eraserSizeNorm
+                view.laserDotOnly = laserDotOnly
                 view.pdfDarkMode = pdfDarkMode
                 view.wristGuardHeightPx = wristGuardPx
                 view.onZoomChanged = { z -> zoomScale = z }
@@ -219,7 +225,7 @@ fun EditorScreen(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = (wristGuardHeightDp - 16f).coerceAtLeast(0f).dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f))
+                    .background(Color(0xFF115E59).copy(alpha = 0.94f))
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
@@ -236,19 +242,19 @@ fun EditorScreen(
                     Icon(
                         Icons.Rounded.DragHandle,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = Color(0xFFCCFBF1),
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = stringResource(R.string.wrist_guard_hint),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = Color(0xFFCCFBF1)
                     )
                 }
             }
         }
 
-        // 3. MINIMAL TOP HUD BAR (High-contrast bright icons!)
+        // 3. MINIMAL TOP HUD BAR
         AnimatedVisibility(
             visible = uiVisible,
             modifier = Modifier
@@ -458,25 +464,52 @@ fun EditorScreen(
                         contentColor = hudFg,
                         shadowElevation = 6.dp,
                         modifier = Modifier
-                            .width(220.dp)
+                            .width(228.dp)
                             .border(1.dp, hudBorder, RoundedCornerShape(18.dp))
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(12.dp)
                         ) {
                             when (tool) {
                                 ToolType.ERASER -> {
                                     FilterChip(
-                                        selected = !eraserHlOnly,
-                                        onClick = { eraserHlOnly = false },
-                                        label = { Text(stringResource(R.string.eraser_all)) },
+                                        selected = !eraserPartialMode,
+                                        onClick = { eraserPartialMode = false },
+                                        label = { Text(stringResource(R.string.eraser_stroke)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     FilterChip(
+                                        selected = eraserPartialMode,
+                                        onClick = { eraserPartialMode = true },
+                                        label = { Text(stringResource(R.string.eraser_partial)) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    HorizontalDivider(color = hudBorder)
+                                    FilterChip(
                                         selected = eraserHlOnly,
-                                        onClick = { eraserHlOnly = true },
+                                        onClick = { eraserHlOnly = !eraserHlOnly },
                                         label = { Text(stringResource(R.string.eraser_hl_only)) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Slider(
+                                        value = eraserSizeNorm,
+                                        onValueChange = { eraserSizeNorm = it },
+                                        valueRange = 0.012f..0.065f,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                ToolType.LASER -> {
+                                    FilterChip(
+                                        selected = !laserDotOnly,
+                                        onClick = { laserDotOnly = false },
+                                        label = { Text(stringResource(R.string.laser_trail)) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    FilterChip(
+                                        selected = laserDotOnly,
+                                        onClick = { laserDotOnly = true },
+                                        label = { Text(stringResource(R.string.laser_dot)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -573,10 +606,10 @@ fun EditorScreen(
                             Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
                         }
                         DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
-                            tool = ToolType.LASER; showStyleTray = false
+                            if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = true }
                         }
                         DockToolButton(tool == ToolType.ERASER, Icons.Rounded.AutoFixOff, hudFg) {
-                            if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
+                            if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = true }
                         }
 
                         Box(

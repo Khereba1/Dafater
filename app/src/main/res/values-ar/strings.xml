@@ -56,8 +56,11 @@
     <string name="tool_lasso">تحديد</string>
     <string name="tool_laser">ليزر</string>
     <string name="tool_eraser">ممحاة</string>
-    <string name="eraser_all">مسح كل الخطوط</string>
+    <string name="eraser_stroke">مسح الخط كامل</string>
+    <string name="eraser_partial">مسح موضع اللمس فقط</string>
     <string name="eraser_hl_only">مسح التظليل فقط</string>
+    <string name="laser_trail">شعاع متتبع</string>
+    <string name="laser_dot">نقطة ليزر فقط</string>
     <string name="shape_line">خط</string>
     <string name="shape_arrow">سهم</string>
     <string name="shape_rect">مستطيل</string>

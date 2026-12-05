@@ -57,8 +57,11 @@
     <string name="tool_lasso">Lasso</string>
     <string name="tool_laser">Laser</string>
     <string name="tool_eraser">Eraser</string>
-    <string name="eraser_all">Erase all strokes</string>
-    <string name="eraser_hl_only">Erase highlighter only</string>
+    <string name="eraser_stroke">Whole Stroke</string>
+    <string name="eraser_partial">Touch Spot Only</string>
+    <string name="eraser_hl_only">Highlighter Only</string>
+    <string name="laser_trail">Laser Trail</string>
+    <string name="laser_dot">Laser Dot Only</string>
     <string name="shape_line">Line</string>
     <string name="shape_arrow">Arrow</string>
     <string name="shape_rect">Rectangle</string>

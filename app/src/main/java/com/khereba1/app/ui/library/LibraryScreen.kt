@@ -145,7 +145,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 16.dp)
         ) {
             Spacer(Modifier.height(6.dp))
 
@@ -244,9 +244,9 @@ fun LibraryScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 168.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    columns = GridCells.Adaptive(minSize = 112.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     contentPadding = PaddingValues(bottom = 96.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -422,7 +422,7 @@ private fun NotebookBookCard(
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(12.dp)
+                    .width(8.dp)
                     .background(Color.Black.copy(alpha = 0.24f))
                     .align(Alignment.CenterStart)
             )
@@ -433,7 +433,7 @@ private fun NotebookBookCard(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 20.dp, top = 12.dp)
+                    .padding(start = 14.dp, top = 8.dp)
             ) {
                 Text(
                     text = if (notebook.pdfFileName != null) "PDF" else "NOTE",
@@ -481,12 +481,12 @@ private fun NotebookBookCard(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 22.dp, end = 14.dp, bottom = 16.dp)
+                    .padding(start = 14.dp, end = 10.dp, bottom = 10.dp)
             ) {
                 Text(
                     text = notebook.title,
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

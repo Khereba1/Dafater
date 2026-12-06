@@ -4,12 +4,13 @@ Paste this file together with the project zip when asking an AI to change the ap
 The family-wide rules are in STANDARD.md (ask the owner to attach it if missing).
 
 ## What this is
-Dafater (v1.5) is a full-screen, offline-first Android tablet note-taking and PDF annotation app (inspired by Jnotes / Goodnotes).
+Dafater (v1.6) is a full-screen, offline-first Android tablet note-taking and PDF annotation app (inspired by Jnotes / Goodnotes).
 Key features:
-- Ultra-sharp tablet PDF rendering: `2400px` full-page renders with `FILTER_BITMAP_FLAG` + `3000px` viewport-clipped `PdfRenderer` Matrix zoom tiles + 4-page LRU background prefetch cache for instant smooth page flipping with live horizontal slide & quick-flick detection.
-- Layered vector ink: Highlighters draw underneath Pen/Shapes/Text with `BlendMode.MULTIPLY`.
-- Pro Toolset (1st tap selects tool cleanly; 2nd tap opens its options tray): Pen, Highlighter, Shapes, Text Notes, Lasso (move, corner resize, scale -/+, recolor, duplicate, delete), Laser (Trail / Dot-Only), and custom-icon Smart Eraser (Whole Stroke / Touch-Spot Splitting / Highlighter-Only / Size Slider / **Hold-to-Erase while writing with Pen**).
-- Native multi-touch Wrist Guard (`ignoredPalmIds`), Jnotes 1-finger draw / 2-finger pan-zoom-flip mode, Read Mode, and Active Stylus (`TOOL_TYPE_STYLUS`) support.
+- Ultra-sharp tablet PDF rendering (`2400px` full page + `FILTER_BITMAP_FLAG` + `3000px` Matrix zoom tiles + 4-page LRU prefetch cache).
+- Smart gestures: Outer margins around the page frame act as a dedicated **1-finger page-flip zone** (even in Draw Mode, zero zoom); inside the page, 2-finger gestures use **Intent Locking (`PAGE_SWIPE` vs `ZOOM_PAN`)** so swiping never accidentally zooms.
+- Flexible, persistent Pro Tool Dock: Dockable to **Right (Vertical), Left (Vertical), Top under HUD (Horizontal), or Bottom (Horizontal)**, plus a **Lock Position** toggle.
+- Native multi-touch Wrist Guard resizable up to **85% of screen height** (`ignoredPalmIds`), fully compatible with Hold-to-Erase (`380ms` long press while Pen is active).
+- Layered vector ink (`BlendMode.MULTIPLY` highlighters under PDF text/ink), Shapes, Text Notes, Lasso (move/corner resize/scale/recolor/duplicate/delete), Laser (Trail/Dot), and Smart Eraser (**default: Touch-Spot Partial Eraser** + Whole Stroke + Highlighter-Only + Size Slider + Hold-to-Erase).
 
 Android app, Kotlin + Jetpack Compose Material 3. Source package `com.khereba1.app`, applicationId `com.khereba1.dafater`.
 minSdk 29, targetSdk 34, compileSdk 35. UI languages: Arabic + English. Developer: Khereba1. No INTERNET permission.

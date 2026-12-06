@@ -1,5 +1,6 @@
 package com.khereba1.app.ui.editor
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -8,9 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -33,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.khereba1.app.PREFS
 import com.khereba1.app.R
 import com.khereba1.app.data.*
 import com.khereba1.app.engine.PaperTemplateRenderer
@@ -41,6 +46,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.roundToInt
+
+private enum class DockPosition { RIGHT, LEFT, TOP, BOTTOM }
 
 private val PenColors = listOf(
     0xFF111827L,
@@ -70,7 +77,9 @@ fun EditorScreen(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val config = LocalConfiguration.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
     var notebook by remember { mutableStateOf(initialNotebook) }
     var pageIdx by remember {
@@ -83,16 +92,24 @@ fun EditorScreen(
     var hlColor by remember { mutableLongStateOf(HighlightColors.first()) }
     var widthPx by remember { mutableFloatStateOf(5.5f) }
 
-    // Eraser & Laser modes
-    var eraserPartialMode by remember { mutableStateOf(false) }
+    // Persisted Eraser, Laser & Dock preferences (Default eraser = Partial / Touch Spot Only!)
+    var eraserPartialMode by remember { mutableStateOf(prefs.getBoolean("eraser_partial", true)) }
     var eraserHlOnly by remember { mutableStateOf(false) }
     var eraserSizeNorm by remember { mutableFloatStateOf(0.025f) }
-    var holdToEraseEnabled by remember { mutableStateOf(true) }
+    var holdToEraseEnabled by remember { mutableStateOf(prefs.getBoolean("hold_to_erase", true)) }
     var laserDotOnly by remember { mutableStateOf(false) }
+
+    var dockPosition by remember {
+        val saved = prefs.getString("dock_pos", DockPosition.RIGHT.name) ?: DockPosition.RIGHT.name
+        mutableStateOf(runCatching { DockPosition.valueOf(saved) }.getOrDefault(DockPosition.RIGHT))
+    }
+    var dockLocked by remember { mutableStateOf(prefs.getBoolean("dock_locked", false)) }
 
     var oneFingerDraw by remember { mutableStateOf(true) }
     var wristGuardEnabled by remember { mutableStateOf(false) }
     var wristGuardHeightDp by remember { mutableFloatStateOf(160f) }
+    val maxWristGuardDp = (config.screenHeightDp * 0.85f).coerceAtLeast(360f)
+
     var pdfDarkMode by remember { mutableStateOf(false) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
 
@@ -100,6 +117,7 @@ fun EditorScreen(
     var showStyleTray by remember { mutableStateOf(false) }
     var showPageStrip by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showDockDialog by remember { mutableStateOf(false) }
     var showAddPageDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var pendingTextPos by remember { mutableStateOf<Pair<Float, Float>?>(null) }
@@ -154,7 +172,6 @@ fun EditorScreen(
         val updated = notebook.copy(lastPageIndex = pageIdx)
         notebook = updated
         repo.updateNotebook(updated)
-        // Prefetch adjacent PDF pages in background for instant, smooth page flipping
         if (pdfEngine != null) {
             notebook.pages.getOrNull(pageIdx + 1)?.pdfPageIndex?.let { nextIdx ->
                 scope.launch { pdfEngine.prefetchPage(nextIdx, 2400) }
@@ -173,6 +190,8 @@ fun EditorScreen(
     val hudFg = Color(0xFFE2E8F0)
     val hudMuted = Color(0xFF64748B)
     val hudBorder = Color(0xFF283640)
+
+    val isHorizontalDock = dockPosition == DockPosition.TOP || dockPosition == DockPosition.BOTTOM
 
     Box(
         modifier = Modifier
@@ -230,7 +249,7 @@ fun EditorScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. WRIST GUARD RESIZE HANDLE ONLY
+        // 2. WRIST GUARD RESIZE HANDLE (unlimited upward resize up to 85% of screen!)
         if (wristGuardEnabled) {
             Box(
                 modifier = Modifier
@@ -238,11 +257,11 @@ fun EditorScreen(
                     .padding(bottom = (wristGuardHeightDp - 16f).coerceAtLeast(0f).dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF115E59).copy(alpha = 0.94f))
-                    .pointerInput(Unit) {
+                    .pointerInput(maxWristGuardDp) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
                             val deltaDp = with(density) { dragAmount.y.toDp().value }
-                            wristGuardHeightDp = (wristGuardHeightDp - deltaDp).coerceIn(80f, 380f)
+                            wristGuardHeightDp = (wristGuardHeightDp - deltaDp).coerceIn(80f, maxWristGuardDp)
                         }
                     }
                     .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -408,6 +427,11 @@ fun EditorScreen(
                         }
                         DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
                             DropdownMenuItem(
+                                text = { Text(stringResource(R.string.toolbar_layout)) },
+                                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                                onClick = { showMoreMenu = false; showDockDialog = true }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.add_page)) },
                                 leadingIcon = { Icon(Icons.Rounded.NoteAdd, contentDescription = null) },
                                 onClick = { showMoreMenu = false; showAddPageDialog = true }
@@ -457,18 +481,32 @@ fun EditorScreen(
             }
         }
 
-        // 4. FLOATING PRO TOOL DOCK
+        // 4. FLEXIBLE PRO TOOL DOCK (Right / Left / Top-under-HUD / Bottom-Horizontal + Lockable!)
+        val dockAlignment = when (dockPosition) {
+            DockPosition.RIGHT -> Alignment.CenterEnd
+            DockPosition.LEFT -> Alignment.CenterStart
+            DockPosition.TOP -> Alignment.TopCenter
+            DockPosition.BOTTOM -> Alignment.BottomCenter
+        }
+        val dockPaddingModifier = when (dockPosition) {
+            DockPosition.RIGHT -> Modifier.padding(end = 12.dp)
+            DockPosition.LEFT -> Modifier.padding(start = 12.dp)
+            DockPosition.TOP -> Modifier.statusBarsPadding().padding(top = 64.dp, start = 12.dp, end = 12.dp)
+            DockPosition.BOTTOM -> Modifier.navigationBarsPadding().padding(
+                bottom = if (wristGuardEnabled) (wristGuardHeightDp + 26f).dp else 14.dp,
+                start = 12.dp,
+                end = 12.dp
+            )
+        }
+
         AnimatedVisibility(
             visible = uiVisible,
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 12.dp)
+                .align(dockAlignment)
+                .then(dockPaddingModifier)
                 .offset { IntOffset(dockOffsetX.roundToInt(), dockOffsetY.roundToInt()) }
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            val styleTrayContent: @Composable () -> Unit = {
                 AnimatedVisibility(visible = showStyleTray) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -486,15 +524,21 @@ fun EditorScreen(
                             when (tool) {
                                 ToolType.ERASER -> {
                                     FilterChip(
-                                        selected = !eraserPartialMode,
-                                        onClick = { eraserPartialMode = false },
-                                        label = { Text(stringResource(R.string.eraser_stroke)) },
+                                        selected = eraserPartialMode,
+                                        onClick = {
+                                            eraserPartialMode = true
+                                            prefs.edit().putBoolean("eraser_partial", true).apply()
+                                        },
+                                        label = { Text(stringResource(R.string.eraser_partial)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     FilterChip(
-                                        selected = eraserPartialMode,
-                                        onClick = { eraserPartialMode = true },
-                                        label = { Text(stringResource(R.string.eraser_partial)) },
+                                        selected = !eraserPartialMode,
+                                        onClick = {
+                                            eraserPartialMode = false
+                                            prefs.edit().putBoolean("eraser_partial", false).apply()
+                                        },
+                                        label = { Text(stringResource(R.string.eraser_stroke)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     HorizontalDivider(color = hudBorder)
@@ -506,7 +550,10 @@ fun EditorScreen(
                                     )
                                     FilterChip(
                                         selected = holdToEraseEnabled,
-                                        onClick = { holdToEraseEnabled = !holdToEraseEnabled },
+                                        onClick = {
+                                            holdToEraseEnabled = !holdToEraseEnabled
+                                            prefs.edit().putBoolean("hold_to_erase", holdToEraseEnabled).apply()
+                                        },
                                         label = { Text(stringResource(R.string.eraser_hold_pen)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -579,132 +626,169 @@ fun EditorScreen(
                         }
                     }
                 }
+            }
 
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = hudBg,
-                    contentColor = hudFg,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.border(1.dp, hudBorder, RoundedCornerShape(24.dp))
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.DragHandle,
-                            contentDescription = null,
-                            tint = hudMuted,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .pointerInput(Unit) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        dockOffsetX += dragAmount.x
-                                        dockOffsetY += dragAmount.y
-                                    }
+            val dockItemsContent: @Composable () -> Unit = {
+                // Drag handle (or Lock indicator if locked!)
+                Icon(
+                    imageVector = if (dockLocked) Icons.Rounded.Lock else Icons.Rounded.DragHandle,
+                    contentDescription = null,
+                    tint = if (dockLocked) Color(0xFF14B8A6) else hudMuted,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clickable { showDockDialog = true }
+                        .pointerInput(dockLocked) {
+                            if (!dockLocked) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    dockOffsetX += dragAmount.x
+                                    dockOffsetY += dragAmount.y
                                 }
-                        )
+                            }
+                        }
+                )
 
-                        DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit, hudFg) {
-                            if (tool == ToolType.PEN) showStyleTray = !showStyleTray else { tool = ToolType.PEN; showStyleTray = false }
-                        }
-                        DockToolButton(tool == ToolType.HIGHLIGHTER, Icons.Rounded.Brush, hudFg) {
-                            if (tool == ToolType.HIGHLIGHTER) showStyleTray = !showStyleTray else { tool = ToolType.HIGHLIGHTER; showStyleTray = false }
-                        }
-                        DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category, hudFg) {
-                            if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = false }
-                        }
-                        DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
-                            tool = ToolType.TEXT; showStyleTray = false
-                        }
-                        DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture, hudFg) {
-                            tool = ToolType.LASSO; showStyleTray = false
-                            Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
-                        }
-                        DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
-                            if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = false }
-                        }
-                        IconButton(
-                            onClick = {
-                                if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
-                            },
+                DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit, hudFg) {
+                    if (tool == ToolType.PEN) showStyleTray = !showStyleTray else { tool = ToolType.PEN; showStyleTray = false }
+                }
+                DockToolButton(tool == ToolType.HIGHLIGHTER, Icons.Rounded.Brush, hudFg) {
+                    if (tool == ToolType.HIGHLIGHTER) showStyleTray = !showStyleTray else { tool = ToolType.HIGHLIGHTER; showStyleTray = false }
+                }
+                DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category, hudFg) {
+                    if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = false }
+                }
+                DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
+                    tool = ToolType.TEXT; showStyleTray = false
+                }
+                DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture, hudFg) {
+                    tool = ToolType.LASSO; showStyleTray = false
+                    Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
+                }
+                DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
+                    if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = false }
+                }
+                IconButton(
+                    onClick = {
+                        if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
+                    },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (tool == ToolType.ERASER) Color(0xFF14B8A6) else Color.Transparent)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_eraser),
+                        contentDescription = null,
+                        tint = if (tool == ToolType.ERASER) Color(0xFF042F2E) else hudFg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(activeColor))
+                        .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
+                        .clickable { showStyleTray = !showStyleTray }
+                )
+
+                IconButton(
+                    onClick = {
+                        oneFingerDraw = !oneFingerDraw
+                        val msg = if (oneFingerDraw) context.getString(R.string.mode_draw_one_finger)
+                        else context.getString(R.string.mode_read_pan)
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (oneFingerDraw) Color(0xFF115E59) else Color.Transparent)
+                ) {
+                    Icon(
+                        imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
+                        contentDescription = null,
+                        tint = if (oneFingerDraw) Color(0xFFCCFBF1) else hudMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { wristGuardEnabled = !wristGuardEnabled },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (wristGuardEnabled) Color(0xFF115E59) else Color.Transparent)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BackHand,
+                        contentDescription = null,
+                        tint = if (wristGuardEnabled) Color(0xFFCCFBF1) else hudMuted,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            if (isHorizontalDock) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (dockPosition == DockPosition.BOTTOM) styleTrayContent()
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = hudBg,
+                        contentColor = hudFg,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.border(1.dp, hudBorder, RoundedCornerShape(24.dp))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(if (tool == ToolType.ERASER) Color(0xFF14B8A6) else Color.Transparent)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_eraser),
-                                contentDescription = null,
-                                tint = if (tool == ToolType.ERASER) Color(0xFF042F2E) else hudFg,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .padding(vertical = 4.dp)
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(Color(activeColor))
-                                .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
-                                .clickable { showStyleTray = !showStyleTray }
-                        )
-
-                        HorizontalDivider(modifier = Modifier.width(24.dp), color = hudBorder)
-
-                        IconButton(
-                            onClick = {
-                                oneFingerDraw = !oneFingerDraw
-                                val msg = if (oneFingerDraw) context.getString(R.string.mode_draw_one_finger)
-                                else context.getString(R.string.mode_read_pan)
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (oneFingerDraw) Color(0xFF115E59) else Color.Transparent
-                                )
-                        ) {
-                            Icon(
-                                imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
-                                contentDescription = null,
-                                tint = if (oneFingerDraw) Color(0xFFCCFBF1) else hudMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { wristGuardEnabled = !wristGuardEnabled },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (wristGuardEnabled) Color(0xFF115E59) else Color.Transparent
-                                )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.BackHand,
-                                contentDescription = null,
-                                tint = if (wristGuardEnabled) Color(0xFFCCFBF1) else hudMuted,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            dockItemsContent()
                         }
                     }
+                    if (dockPosition == DockPosition.TOP) styleTrayContent()
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (dockPosition == DockPosition.RIGHT) styleTrayContent()
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = hudBg,
+                        contentColor = hudFg,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.border(1.dp, hudBorder, RoundedCornerShape(24.dp))
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                        ) {
+                            dockItemsContent()
+                        }
+                    }
+                    if (dockPosition == DockPosition.LEFT) styleTrayContent()
                 }
             }
         }
 
         // 5. PRO LASSO TRANSFORM & ACTION BAR
+        val bottomExtra = if (dockPosition == DockPosition.BOTTOM && uiVisible) 66f else 0f
         AnimatedVisibility(
             visible = selectedCount > 0,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (wristGuardEnabled) (wristGuardHeightDp + 24f).dp else 20.dp)
+                .padding(bottom = ((if (wristGuardEnabled) wristGuardHeightDp + 24f else 20f) + bottomExtra).dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
@@ -782,7 +866,7 @@ fun EditorScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (wristGuardEnabled) (wristGuardHeightDp + 24f).dp else 14.dp)
+                .padding(bottom = ((if (wristGuardEnabled) wristGuardHeightDp + 24f else 14f) + bottomExtra).dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -834,16 +918,7 @@ fun EditorScreen(
                                 val updated = notebook.copy(pages = newPages, lastPageIndex = newIdx)
                                 notebook = updated
                                 pageIdx = newIdx
-                                scope.launch { repo.updateNotebook(updated)
-        // Prefetch adjacent PDF pages in background for instant, smooth page flipping
-        if (pdfEngine != null) {
-            notebook.pages.getOrNull(pageIdx + 1)?.pdfPageIndex?.let { nextIdx ->
-                scope.launch { pdfEngine.prefetchPage(nextIdx, 2400) }
-            }
-            notebook.pages.getOrNull(pageIdx - 1)?.pdfPageIndex?.let { prevIdx ->
-                scope.launch { pdfEngine.prefetchPage(prevIdx, 2400) }
-            }
-        } }
+                                scope.launch { repo.updateNotebook(updated) }
                             }
                         },
                         modifier = Modifier.size(34.dp)
@@ -853,6 +928,56 @@ fun EditorScreen(
                 }
             }
         }
+    }
+
+    // Toolbar Position & Lock Dialog
+    if (showDockDialog) {
+        val options = listOf(
+            DockPosition.RIGHT to R.string.dock_right,
+            DockPosition.LEFT to R.string.dock_left,
+            DockPosition.TOP to R.string.dock_top,
+            DockPosition.BOTTOM to R.string.dock_bottom
+        )
+        AlertDialog(
+            onDismissRequest = { showDockDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.toolbar_layout)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { (pos, res) ->
+                        FilterChip(
+                            selected = dockPosition == pos,
+                            onClick = {
+                                dockPosition = pos
+                                dockOffsetX = 0f
+                                dockOffsetY = 0f
+                                prefs.edit().putString("dock_pos", pos.name).apply()
+                            },
+                            label = { Text(stringResource(res)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    HorizontalDivider()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.dock_lock), style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = dockLocked,
+                            onCheckedChange = {
+                                dockLocked = it
+                                prefs.edit().putBoolean("dock_locked", it).apply()
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDockDialog = false }) { Text(stringResource(R.string.close)) }
+            }
+        )
     }
 
     pendingTextPos?.let { (nx, ny) ->
@@ -956,16 +1081,7 @@ fun EditorScreen(
                                 val updated = notebook.copy(pages = newList, lastPageIndex = pageIdx + 1)
                                 notebook = updated
                                 pageIdx += 1
-                                scope.launch { repo.updateNotebook(updated)
-        // Prefetch adjacent PDF pages in background for instant, smooth page flipping
-        if (pdfEngine != null) {
-            notebook.pages.getOrNull(pageIdx + 1)?.pdfPageIndex?.let { nextIdx ->
-                scope.launch { pdfEngine.prefetchPage(nextIdx, 2400) }
-            }
-            notebook.pages.getOrNull(pageIdx - 1)?.pdfPageIndex?.let { prevIdx ->
-                scope.launch { pdfEngine.prefetchPage(prevIdx, 2400) }
-            }
-        } }
+                                scope.launch { repo.updateNotebook(updated) }
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {

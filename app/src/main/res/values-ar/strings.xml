@@ -73,6 +73,12 @@
     <string name="lasso_delete">حذف</string>
     <string name="lasso_clear">تم</string>
     <string name="pdf_dark_mode">الوضع الليلي للـ PDF</string>
+    <string name="toolbar_layout">موضع وتثبيت شريط الأدوات</string>
+    <string name="dock_right">يمين (عمودي)</string>
+    <string name="dock_left">يسار (عمودي)</string>
+    <string name="dock_top">أعلى تحت الشريط (أفقي)</string>
+    <string name="dock_bottom">أسفل الشاشة (أفقي)</string>
+    <string name="dock_lock">تثبيت شريط الأدوات مكانه</string>
     <string name="zoom_box">صندوق الكتابة المكبّر</string>
     <string name="zoom_box_next_line">سطر جديد</string>
     <string name="zoom_box_prev_line">لأعلى</string>

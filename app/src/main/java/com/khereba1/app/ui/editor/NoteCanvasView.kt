@@ -29,6 +29,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+private enum class TwoFingerIntent { UNDECIDED, PAGE_SWIPE, ZOOM_PAN }
+
 class NoteCanvasView(context: Context) : View(context) {
 
     var currentTool: ToolType = ToolType.PEN
@@ -37,8 +39,8 @@ class NoteCanvasView(context: Context) : View(context) {
     var currentWidthPx: Float = 5f
     var oneFingerDrawEnabled: Boolean = true
 
-    // Eraser settings
-    var eraserPartialMode: Boolean = false
+    // Eraser settings (default: Partial / Touch-Spot Only)
+    var eraserPartialMode: Boolean = true
     var eraserHighlighterOnly: Boolean = false
     var eraserSizeNorm: Float = 0.025f
     var holdToEraseEnabled: Boolean = true
@@ -90,6 +92,11 @@ class NoteCanvasView(context: Context) : View(context) {
     private var erasedInGesture = false
     private var eraserCursorNorm: StrokePoint? = null
 
+    // Outer margin dedicated 1-finger page-flip state (no zoom, no draw!)
+    private var marginSwipePointerId: Int = MotionEvent.INVALID_POINTER_ID
+    private var marginSwipeStartX: Float = 0f
+    private var marginSwipeStartTime: Long = 0L
+
     // Hold-to-Erase state while Pen is active
     private var isTempErasing = false
     private var holdStartScreenX = 0f
@@ -130,8 +137,10 @@ class NoteCanvasView(context: Context) : View(context) {
         invalidate()
     }
 
-    // Pan / Pinch / Smooth Swipe state
+    // Pan / Pinch / Intent-Locked Swipe state
     private var isGesturing = false
+    private var twoFingerIntent = TwoFingerIntent.UNDECIDED
+    private var initialPinchSpan = 0f
     private var lastFocusX = 0f
     private var lastFocusY = 0f
     private var lastSpan = 0f
@@ -142,7 +151,6 @@ class NoteCanvasView(context: Context) : View(context) {
     private val pageShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(55, 0, 0, 0)
     }
-    // CRITICAL: FILTER_BITMAP_FLAG ensures razor-sharp anti-aliased PDF rendering on tablets!
     private val pdfNormalPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val pdfInvertPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(
@@ -198,9 +206,14 @@ class NoteCanvasView(context: Context) : View(context) {
         style = Paint.Style.FILL
     }
     private val eraserCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(175, 20, 184, 166)
+        color = Color.argb(185, 20, 184, 166)
         style = Paint.Style.STROKE
         strokeWidth = 2.5f
+    }
+    private val tempEraserCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(210, 248, 113, 113)
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
     }
     private val wristGuardBgPaint = Paint().apply {
         color = Color.argb(185, 17, 25, 30)
@@ -366,6 +379,16 @@ class NoteCanvasView(context: Context) : View(context) {
         return RectF(left, top, left + pageW, top + pageH)
     }
 
+    /** Returns true if screen point (sx, sy) lies inside the visible page frame. */
+    private fun isInsidePageFrame(sx: Float, sy: Float): Boolean {
+        val base = computeBasePageRect()
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val pageX = (sx - offsetX - pageSwipeDragX - cx) / scale + cx
+        val pageY = (sy - offsetY - cy) / scale + cy
+        return base.contains(pageX, pageY)
+    }
+
     private fun screenToNormalized(sx: Float, sy: Float, clamp: Boolean = true): StrokePoint? {
         val base = computeBasePageRect()
         val cx = width * 0.5f
@@ -439,7 +462,7 @@ class NoteCanvasView(context: Context) : View(context) {
 
         val isDarkPaper = pdfDarkMode && pdfFullBitmap != null
 
-        // 1. Background (with FILTER_BITMAP_FLAG for crisp tablet PDFs!)
+        // 1. Background
         val pdfBase = pdfFullBitmap
         val pdfPaint = if (pdfDarkMode) pdfInvertPaint else pdfNormalPaint
         if (pdfBase != null && !pdfBase.isRecycled) {
@@ -469,7 +492,6 @@ class NoteCanvasView(context: Context) : View(context) {
 
         val strokeScale = base.width() / PaperTemplateRenderer.LOGICAL_WIDTH
 
-        // Pass A: Highlighters UNDER everything
         for (st in strokes) {
             if (st.tool == ToolType.HIGHLIGHTER) {
                 PaperTemplateRenderer.drawStroke(canvas, st, base.width(), base.height(), isDarkPaper)
@@ -479,7 +501,6 @@ class NoteCanvasView(context: Context) : View(context) {
             drawActiveLivePath(canvas, base, strokeScale, isDarkPaper)
         }
 
-        // Pass B: Pen & Shapes ON TOP
         for (st in strokes) {
             if (st.tool != ToolType.HIGHLIGHTER) {
                 PaperTemplateRenderer.drawStroke(canvas, st, base.width(), base.height(), isDarkPaper)
@@ -489,12 +510,10 @@ class NoteCanvasView(context: Context) : View(context) {
             drawActiveLivePath(canvas, base, strokeScale, isDarkPaper)
         }
 
-        // Pass C: Text Annotations
         for (note in texts) {
             PaperTemplateRenderer.drawTextAnnotation(canvas, note, base.width(), base.height())
         }
 
-        // Lasso polygon preview
         if (lassoPolygon.size > 1) {
             val lp = Path()
             lp.moveTo(lassoPolygon[0].x * base.width(), lassoPolygon[0].y * base.height())
@@ -505,14 +524,14 @@ class NoteCanvasView(context: Context) : View(context) {
             canvas.drawPath(lp, lassoPaint)
         }
 
-        // Eraser visual circle cursor (both normal Eraser and Hold-to-Erase)
+        // Eraser visual cursor (teal for normal eraser, coral-red for Hold-to-Erase)
         eraserCursorNorm?.let { ep ->
             val radiusPx = (eraserSizeNorm / scale.coerceIn(1f, 3f)) * base.width()
-            eraserCursorPaint.strokeWidth = 2.5f / scale
-            canvas.drawCircle(ep.x * base.width(), ep.y * base.height(), radiusPx, eraserCursorPaint)
+            val p = if (isTempErasing) tempEraserCursorPaint else eraserCursorPaint
+            p.strokeWidth = 2.5f / scale
+            canvas.drawCircle(ep.x * base.width(), ep.y * base.height(), radiusPx, p)
         }
 
-        // Laser Pointer
         if (laserDotOnly) {
             laserDotPos?.let { dp ->
                 val lx = dp.x * base.width()
@@ -540,7 +559,6 @@ class NoteCanvasView(context: Context) : View(context) {
 
         canvas.restore()
 
-        // Selection bounding box + draggable corner resize handle
         selectionBounds(base)?.let { box ->
             selectionBoxPaint.strokeWidth = 2.5f / scale
             canvas.drawRoundRect(box, 8f / scale, 8f / scale, selectionBoxPaint)
@@ -552,7 +570,7 @@ class NoteCanvasView(context: Context) : View(context) {
 
         canvas.restore()
 
-        // 3. Wrist Guard bottom zone
+        // 3. Wrist Guard zone
         if (wristGuardHeightPx > 0f) {
             val topY = height - wristGuardHeightPx
             canvas.drawRect(0f, topY, width.toFloat(), height.toFloat(), wristGuardBgPaint)
@@ -613,10 +631,19 @@ class NoteCanvasView(context: Context) : View(context) {
         when (action) {
             MotionEvent.ACTION_DOWN -> {
                 ignoredPalmIds.clear()
+                marginSwipePointerId = MotionEvent.INVALID_POINTER_ID
                 pageSwipeDragX = 0f
 
                 if (isInsideWristGuard(event.getY(0))) {
                     ignoredPalmIds.add(actionPid)
+                    return true
+                }
+
+                // Touch OUTSIDE the page frame -> Dedicated 1-finger page-flip zone (NEVER zooms, NEVER draws!)
+                if (!isInsidePageFrame(event.getX(0), event.getY(0))) {
+                    marginSwipePointerId = actionPid
+                    marginSwipeStartX = event.getX(0)
+                    marginSwipeStartTime = System.currentTimeMillis()
                     return true
                 }
 
@@ -625,14 +652,32 @@ class NoteCanvasView(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                // Any touch inside Wrist Guard is silently ignored without disturbing active pen/eraser!
                 if (isInsideWristGuard(event.getY(actionIdx))) {
                     ignoredPalmIds.add(actionPid)
                     return true
                 }
 
+                // If currently in an outer-margin swipe, ignore extra fingers (margins never zoom!)
+                if (marginSwipePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    return true
+                }
+
+                // If this new pointer is outside the page frame and we haven't started drawing yet
                 val valid = nonPalmIndices(event)
                 if (valid.size == 1) {
+                    if (!isInsidePageFrame(event.getX(actionIdx), event.getY(actionIdx))) {
+                        marginSwipePointerId = actionPid
+                        marginSwipeStartX = event.getX(actionIdx)
+                        marginSwipeStartTime = System.currentTimeMillis()
+                        return true
+                    }
                     startSinglePointerAction(event, actionIdx)
+                    return true
+                }
+
+                // 2+ valid pointers inside the page -> switch to Intent-Locked 2-finger gesture
+                if (!isInsidePageFrame(event.getX(actionIdx), event.getY(actionIdx))) {
                     return true
                 }
 
@@ -654,7 +699,9 @@ class NoteCanvasView(context: Context) : View(context) {
                     resizingSelection = false
                     lassoPolygon.clear()
                     isGesturing = true
+                    twoFingerIntent = if (scale > 1.06f) TwoFingerIntent.ZOOM_PAN else TwoFingerIntent.UNDECIDED
                     updateGestureFocus(event, valid)
+                    initialPinchSpan = lastSpan
                     swipeStartX = lastFocusX
                     swipeStartY = lastFocusY
                     swipeStartTime = System.currentTimeMillis()
@@ -664,19 +711,30 @@ class NoteCanvasView(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_MOVE -> {
+                // Handle dedicated outer-margin 1-finger page flip
+                if (marginSwipePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    val idx = event.findPointerIndex(marginSwipePointerId)
+                    if (idx >= 0) {
+                        val dx = event.getX(idx) - marginSwipeStartX
+                        pageSwipeDragX = dx.coerceIn(-width * 0.45f, width * 0.45f)
+                        invalidate()
+                    }
+                    return true
+                }
+
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID && !isGesturing) {
                     val idx = event.findPointerIndex(activePointerId)
                     if (idx >= 0) {
-                        // Cancel hold-to-erase if user moved away before 420ms
+                        // Cancel hold-to-erase only if user clearly starts writing (> 34px) before 380ms
                         if (!isTempErasing && currentTool == ToolType.PEN && holdToEraseEnabled) {
                             val moveDist = hypot((event.getX(idx) - holdStartScreenX).toDouble(), (event.getY(idx) - holdStartScreenY).toDouble())
-                            if (moveDist > 16.0) {
+                            if (moveDist > 34.0) {
                                 removeCallbacks(holdToEraseRunnable)
                             }
                         }
 
                         if (isTempErasing) {
-                            screenToNormalized(event.getX(idx), event.getY(idx))?.let { pt ->
+                            screenToNormalized(event.getX(idx), event.getY(idx), clamp = false)?.let { pt ->
                                 eraserCursorNorm = pt
                                 eraseNear(pt)
                                 invalidate()
@@ -761,17 +819,21 @@ class NoteCanvasView(context: Context) : View(context) {
                     ignoredPalmIds.remove(actionPid)
                     return true
                 }
+                if (actionPid == marginSwipePointerId) {
+                    finishMarginSwipe()
+                    return true
+                }
                 if (actionPid == activePointerId) {
                     finishActivePointer(event.getToolType(actionIdx))
                     return true
                 }
                 if (isGesturing) {
                     val remaining = nonPalmIndices(event).filter { event.getPointerId(it) != actionPid }
-                    if (remaining.size == 1) {
+                    if (remaining.size == 1 && twoFingerIntent == TwoFingerIntent.ZOOM_PAN) {
                         lastFocusX = event.getX(remaining[0])
                         lastFocusY = event.getY(remaining[0])
                         lastSpan = 0f
-                    } else if (remaining.isEmpty()) {
+                    } else if (remaining.isEmpty() || twoFingerIntent == TwoFingerIntent.PAGE_SWIPE) {
                         finishGesture()
                     }
                 }
@@ -781,6 +843,9 @@ class NoteCanvasView(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 ignoredPalmIds.clear()
                 removeCallbacks(holdToEraseRunnable)
+                if (marginSwipePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    finishMarginSwipe()
+                }
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
                     finishActivePointer(event.getToolType(actionIdx))
                 }
@@ -791,11 +856,25 @@ class NoteCanvasView(context: Context) : View(context) {
                 isTempErasing = false
                 eraserCursorNorm = null
                 isGesturing = false
+                twoFingerIntent = TwoFingerIntent.UNDECIDED
                 lastSpan = 0f
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun finishMarginSwipe() {
+        val drag = pageSwipeDragX
+        val elapsed = (System.currentTimeMillis() - marginSwipeStartTime).coerceAtLeast(1L)
+        marginSwipePointerId = MotionEvent.INVALID_POINTER_ID
+        pageSwipeDragX = 0f
+        invalidate()
+        val isQuickFlick = elapsed < 280L && abs(drag) > 36f
+        val isFarDrag = abs(drag) > width * 0.10f
+        if (isQuickFlick || isFarDrag) {
+            onPageSwipe?.invoke(if (drag < 0) 1 else -1)
+        }
     }
 
     private fun startSinglePointerAction(event: MotionEvent, idx: Int) {
@@ -808,6 +887,7 @@ class NoteCanvasView(context: Context) : View(context) {
 
         if (!shouldDraw) {
             isGesturing = true
+            twoFingerIntent = if (scale > 1.06f) TwoFingerIntent.ZOOM_PAN else TwoFingerIntent.PAGE_SWIPE
             lastFocusX = x
             lastFocusY = y
             swipeStartX = x
@@ -881,13 +961,12 @@ class NoteCanvasView(context: Context) : View(context) {
         activePath.reset()
         erasedInGesture = false
 
-        // Arm Hold-to-Erase timer when Pen is selected
         if (currentTool == ToolType.PEN && holdToEraseEnabled && toolType != MotionEvent.TOOL_TYPE_ERASER) {
             holdStartScreenX = x
             holdStartScreenY = y
             holdStartNorm = pt
             removeCallbacks(holdToEraseRunnable)
-            postDelayed(holdToEraseRunnable, 420L)
+            postDelayed(holdToEraseRunnable, 380L)
         }
 
         handleDrawPoint(pt.copy(p = event.getPressure(idx)), isStart = true, isEraserStylus = toolType == MotionEvent.TOOL_TYPE_ERASER)
@@ -939,10 +1018,12 @@ class NoteCanvasView(context: Context) : View(context) {
 
     private fun finishGesture() {
         isGesturing = false
-        if (scale <= 1.06f && abs(pageSwipeDragX) > 20f) {
+        val intent = twoFingerIntent
+        twoFingerIntent = TwoFingerIntent.UNDECIDED
+        if (intent == TwoFingerIntent.PAGE_SWIPE && abs(pageSwipeDragX) > 16f) {
             val elapsed = (System.currentTimeMillis() - swipeStartTime).coerceAtLeast(1L)
-            val isQuickFlick = elapsed < 260L && abs(pageSwipeDragX) > 45f
-            val isFarDrag = abs(pageSwipeDragX) > width * 0.12f
+            val isQuickFlick = elapsed < 280L && abs(pageSwipeDragX) > 36f
+            val isFarDrag = abs(pageSwipeDragX) > width * 0.10f
             val dir = if (pageSwipeDragX < 0) 1 else -1
             pageSwipeDragX = 0f
             invalidate()
@@ -1116,20 +1197,12 @@ class NoteCanvasView(context: Context) : View(context) {
     private fun handleGestureMove(event: MotionEvent, valid: List<Int>) {
         val focusX: Float
         val focusY: Float
+        var currentSpan = lastSpan
         if (valid.size >= 2) {
             val i0 = valid[0]; val i1 = valid[1]
             focusX = (event.getX(i0) + event.getX(i1)) * 0.5f
             focusY = (event.getY(i0) + event.getY(i1)) * 0.5f
-            val span = hypot((event.getX(i0) - event.getX(i1)).toDouble(), (event.getY(i0) - event.getY(i1)).toDouble()).toFloat()
-            if (lastSpan > 20f && span > 20f) {
-                val factor = span / lastSpan
-                val newScale = (scale * factor).coerceIn(0.6f, 6.0f)
-                if (newScale != scale) {
-                    scale = newScale
-                    onZoomChanged?.invoke(scale)
-                }
-            }
-            lastSpan = span
+            currentSpan = hypot((event.getX(i0) - event.getX(i1)).toDouble(), (event.getY(i0) - event.getY(i1)).toDouble()).toFloat()
         } else {
             focusX = event.getX(valid[0])
             focusY = event.getY(valid[0])
@@ -1140,25 +1213,51 @@ class NoteCanvasView(context: Context) : View(context) {
         lastFocusX = focusX
         lastFocusY = focusY
 
-        if (scale > 1.05f) {
-            pageSwipeDragX = 0f
-            offsetX += dx
-            offsetY += dy
-            val maxPanX = width * (scale - 0.4f)
-            val maxPanY = height * (scale - 0.4f)
-            offsetX = offsetX.coerceIn(-maxPanX, maxPanX)
-            offsetY = offsetY.coerceIn(-maxPanY, maxPanY)
-        } else {
-            offsetX = 0f
-            offsetY = 0f
-            // Smooth live horizontal slide as user drags to flip page!
-            val totalDx = focusX - swipeStartX
-            val totalDy = focusY - swipeStartY
-            if (abs(totalDx) > abs(totalDy) * 1.15f) {
-                pageSwipeDragX = totalDx.coerceIn(-width * 0.42f, width * 0.42f)
+        // Intent lock for 2-finger gestures at 1x zoom: prevents accidental zoom while swiping pages!
+        if (twoFingerIntent == TwoFingerIntent.UNDECIDED && valid.size >= 2) {
+            val totalDx = abs(focusX - swipeStartX)
+            val totalDy = abs(focusY - swipeStartY)
+            val spanDelta = abs(currentSpan - initialPinchSpan)
+            if (spanDelta > 48f) {
+                twoFingerIntent = TwoFingerIntent.ZOOM_PAN
+            } else if (totalDx > 30f && totalDx > totalDy * 1.2f && spanDelta < 42f) {
+                twoFingerIntent = TwoFingerIntent.PAGE_SWIPE
             }
         }
-        invalidate()
+
+        if (twoFingerIntent == TwoFingerIntent.PAGE_SWIPE) {
+            pageSwipeDragX = (focusX - swipeStartX).coerceIn(-width * 0.45f, width * 0.45f)
+            lastSpan = currentSpan
+            invalidate()
+            return
+        }
+
+        if (twoFingerIntent == TwoFingerIntent.ZOOM_PAN) {
+            if (valid.size >= 2 && lastSpan > 20f && currentSpan > 20f) {
+                val factor = currentSpan / lastSpan
+                val newScale = (scale * factor).coerceIn(0.6f, 6.0f)
+                if (newScale != scale) {
+                    scale = newScale
+                    onZoomChanged?.invoke(scale)
+                }
+            }
+            lastSpan = currentSpan
+            if (scale > 1.03f) {
+                pageSwipeDragX = 0f
+                offsetX += dx
+                offsetY += dy
+                val maxPanX = width * (scale - 0.4f)
+                val maxPanY = height * (scale - 0.4f)
+                offsetX = offsetX.coerceIn(-maxPanX, maxPanX)
+                offsetY = offsetY.coerceIn(-maxPanY, maxPanY)
+            } else {
+                offsetX = 0f
+                offsetY = 0f
+            }
+            invalidate()
+        } else {
+            lastSpan = currentSpan
+        }
     }
 
     override fun onDetachedFromWindow() {

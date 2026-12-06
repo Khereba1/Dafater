@@ -74,6 +74,12 @@
     <string name="lasso_delete">Delete</string>
     <string name="lasso_clear">Done</string>
     <string name="pdf_dark_mode">PDF Dark Mode</string>
+    <string name="toolbar_layout">Toolbar Position &amp; Lock</string>
+    <string name="dock_right">Right (Vertical)</string>
+    <string name="dock_left">Left (Vertical)</string>
+    <string name="dock_top">Top (Horizontal)</string>
+    <string name="dock_bottom">Bottom (Horizontal)</string>
+    <string name="dock_lock">Lock Toolbar Position</string>
     <string name="zoom_box">Zoom Box</string>
     <string name="zoom_box_next_line">Next line</string>
     <string name="zoom_box_prev_line">Up</string>

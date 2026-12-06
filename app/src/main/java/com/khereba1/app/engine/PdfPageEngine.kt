@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.LruCache
 import com.khereba1.app.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,7 +17,7 @@ import kotlin.math.roundToInt
 
 data class PdfTile(
     val bitmap: Bitmap,
-    val normRect: RectF // Normalized [0..1] portion of the PDF page covered by this sharp tile
+    val normRect: RectF
 )
 
 class PdfPageEngine(private val pdfFile: File) {
@@ -24,6 +25,9 @@ class PdfPageEngine(private val pdfFile: File) {
     private val mutex = Mutex()
     private var pfd: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
+
+    // Cache up to 4 rendered full pages for instantaneous smooth page flipping
+    private val pageCache = object : LruCache<Int, Bitmap>(4) {}
 
     private fun ensureOpen(): PdfRenderer? {
         if (renderer == null && pdfFile.exists()) {
@@ -49,27 +53,34 @@ class PdfPageEngine(private val pdfFile: File) {
     }
 
     suspend fun renderFullPage(pageIndex: Int, targetWidthPx: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val cached = pageCache.get(pageIndex)
+        if (cached != null && !cached.isRecycled && cached.width >= targetWidthPx.coerceAtMost(2400) - 100) {
+            return@withContext cached
+        }
         mutex.withLock {
             val r = ensureOpen() ?: return@withLock null
             if (pageIndex !in 0 until r.pageCount) return@withLock null
             runCatching {
                 r.openPage(pageIndex).use { page ->
-                    val clampedW = targetWidthPx.coerceIn(480, 2200)
+                    // Crisp high-DPI full page render (ideal for high-res tablets!)
+                    val clampedW = targetWidthPx.coerceIn(1000, 2600)
                     val aspect = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.4142f
-                    val targetH = (clampedW * aspect).roundToInt().coerceAtLeast(480)
+                    val targetH = (clampedW * aspect).roundToInt().coerceAtLeast(800)
                     val bmp = Bitmap.createBitmap(clampedW, targetH, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    pageCache.put(pageIndex, bmp)
                     bmp
                 }
             }.onFailure { AppLog.log("PDF", "Render full page $pageIndex failed", it) }.getOrNull()
         }
     }
 
-    /**
-     * Renders ONLY the visible zoomed region [normRect] at crisp native pixel density.
-     * Stays razor-sharp at 2x, 4x, 6x, or 8x zoom while keeping RAM usage tiny!
-     */
+    suspend fun prefetchPage(pageIndex: Int, targetWidthPx: Int) {
+        if (pageCache.get(pageIndex) != null) return
+        renderFullPage(pageIndex, targetWidthPx)
+    }
+
     suspend fun renderSharpTile(
         pageIndex: Int,
         normRect: RectF,
@@ -93,11 +104,11 @@ class PdfPageEngine(private val pdfFile: File) {
                     val regionSrcW = srcW * clamped.width()
                     val regionSrcH = srcH * clamped.height()
 
-                    val cap = maxTileDimPx.coerceIn(800, 2400).toFloat()
+                    val cap = maxTileDimPx.coerceIn(1200, 3000).toFloat()
                     val scale = if (regionSrcW >= regionSrcH) cap / regionSrcW else cap / regionSrcH
 
-                    val bmpW = (regionSrcW * scale).roundToInt().coerceIn(64, 2400)
-                    val bmpH = (regionSrcH * scale).roundToInt().coerceIn(64, 2400)
+                    val bmpW = (regionSrcW * scale).roundToInt().coerceIn(64, 3000)
+                    val bmpH = (regionSrcH * scale).roundToInt().coerceIn(64, 3000)
 
                     val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(Color.WHITE)
@@ -114,6 +125,7 @@ class PdfPageEngine(private val pdfFile: File) {
     }
 
     fun close() {
+        pageCache.evictAll()
         runCatching { renderer?.close() }
         runCatching { pfd?.close() }
         renderer = null

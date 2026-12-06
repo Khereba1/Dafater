@@ -11,6 +11,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.khereba1.app.data.PageStrokesFile
@@ -40,8 +41,9 @@ class NoteCanvasView(context: Context) : View(context) {
     var eraserPartialMode: Boolean = false
     var eraserHighlighterOnly: Boolean = false
     var eraserSizeNorm: Float = 0.025f
+    var holdToEraseEnabled: Boolean = true
 
-    // Laser setting: true = glowing dot at touch position only; false = fading trail
+    // Laser setting
     var laserDotOnly: Boolean = false
 
     var wristGuardHeightPx: Float = 0f
@@ -78,6 +80,7 @@ class NoteCanvasView(context: Context) : View(context) {
     private var scale: Float = 1f
     private var offsetX: Float = 0f
     private var offsetY: Float = 0f
+    private var pageSwipeDragX: Float = 0f
 
     private val ignoredPalmIds = mutableSetOf<Int>()
 
@@ -86,6 +89,26 @@ class NoteCanvasView(context: Context) : View(context) {
     private val activePath = Path()
     private var erasedInGesture = false
     private var eraserCursorNorm: StrokePoint? = null
+
+    // Hold-to-Erase state while Pen is active
+    private var isTempErasing = false
+    private var holdStartScreenX = 0f
+    private var holdStartScreenY = 0f
+    private var holdStartNorm: StrokePoint? = null
+    private val holdToEraseRunnable = Runnable {
+        if (activePointerId != MotionEvent.INVALID_POINTER_ID && !isGesturing && holdToEraseEnabled && currentTool == ToolType.PEN) {
+            isTempErasing = true
+            activePoints.clear()
+            activePath.reset()
+            erasedInGesture = false
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            holdStartNorm?.let { pt ->
+                eraserCursorNorm = pt
+                eraseNear(pt)
+            }
+            invalidate()
+        }
+    }
 
     // Lasso state
     private val lassoPolygon = mutableListOf<StrokePoint>()
@@ -107,19 +130,21 @@ class NoteCanvasView(context: Context) : View(context) {
         invalidate()
     }
 
-    // Pan / Pinch / Swipe state
+    // Pan / Pinch / Smooth Swipe state
     private var isGesturing = false
     private var lastFocusX = 0f
     private var lastFocusY = 0f
     private var lastSpan = 0f
     private var swipeStartX = 0f
     private var swipeStartY = 0f
-    private var swipeTriggered = false
+    private var swipeStartTime = 0L
 
     private val pageShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(55, 0, 0, 0)
     }
-    private val pdfInvertPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    // CRITICAL: FILTER_BITMAP_FLAG ensures razor-sharp anti-aliased PDF rendering on tablets!
+    private val pdfNormalPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val pdfInvertPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(
             ColorMatrix(
                 floatArrayOf(
@@ -173,7 +198,7 @@ class NoteCanvasView(context: Context) : View(context) {
         style = Paint.Style.FILL
     }
     private val eraserCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(150, 100, 116, 139)
+        color = Color.argb(175, 20, 184, 166)
         style = Paint.Style.STROKE
         strokeWidth = 2.5f
     }
@@ -211,6 +236,7 @@ class NoteCanvasView(context: Context) : View(context) {
         strokes = initialData.strokes.toMutableList()
         texts = initialData.texts.toMutableList()
         selectedIndices.clear()
+        pageSwipeDragX = 0f
         onSelectionChanged?.invoke(0)
         if (resetViewport) {
             scale = 1f
@@ -307,6 +333,7 @@ class NoteCanvasView(context: Context) : View(context) {
         scale = 1f
         offsetX = 0f
         offsetY = 0f
+        pageSwipeDragX = 0f
         pdfSharpTile = null
         onZoomChanged?.invoke(1f)
         invalidate()
@@ -343,7 +370,7 @@ class NoteCanvasView(context: Context) : View(context) {
         val base = computeBasePageRect()
         val cx = width * 0.5f
         val cy = height * 0.5f
-        val pageX = (sx - offsetX - cx) / scale + cx
+        val pageX = (sx - offsetX - pageSwipeDragX - cx) / scale + cx
         val pageY = (sy - offsetY - cy) / scale + cy
         val nx = (pageX - base.left) / base.width()
         val ny = (pageY - base.top) / base.height()
@@ -402,7 +429,7 @@ class NoteCanvasView(context: Context) : View(context) {
         canvas.save()
         val cx = width * 0.5f
         val cy = height * 0.5f
-        canvas.translate(offsetX, offsetY)
+        canvas.translate(offsetX + pageSwipeDragX, offsetY)
         canvas.scale(scale, scale, cx, cy)
 
         canvas.drawRoundRect(
@@ -412,9 +439,9 @@ class NoteCanvasView(context: Context) : View(context) {
 
         val isDarkPaper = pdfDarkMode && pdfFullBitmap != null
 
-        // 1. Background
+        // 1. Background (with FILTER_BITMAP_FLAG for crisp tablet PDFs!)
         val pdfBase = pdfFullBitmap
-        val pdfPaint = if (pdfDarkMode) pdfInvertPaint else null
+        val pdfPaint = if (pdfDarkMode) pdfInvertPaint else pdfNormalPaint
         if (pdfBase != null && !pdfBase.isRecycled) {
             canvas.drawBitmap(pdfBase, null, base, pdfPaint)
             val tile = pdfSharpTile
@@ -442,13 +469,13 @@ class NoteCanvasView(context: Context) : View(context) {
 
         val strokeScale = base.width() / PaperTemplateRenderer.LOGICAL_WIDTH
 
-        // Pass A: Highlighters UNDER everything (MULTIPLY blend)
+        // Pass A: Highlighters UNDER everything
         for (st in strokes) {
             if (st.tool == ToolType.HIGHLIGHTER) {
                 PaperTemplateRenderer.drawStroke(canvas, st, base.width(), base.height(), isDarkPaper)
             }
         }
-        if (activePoints.isNotEmpty() && currentTool == ToolType.HIGHLIGHTER) {
+        if (activePoints.isNotEmpty() && currentTool == ToolType.HIGHLIGHTER && !isTempErasing) {
             drawActiveLivePath(canvas, base, strokeScale, isDarkPaper)
         }
 
@@ -458,7 +485,7 @@ class NoteCanvasView(context: Context) : View(context) {
                 PaperTemplateRenderer.drawStroke(canvas, st, base.width(), base.height(), isDarkPaper)
             }
         }
-        if (activePoints.isNotEmpty() && (currentTool == ToolType.PEN || currentTool == ToolType.SHAPE)) {
+        if (activePoints.isNotEmpty() && (currentTool == ToolType.PEN || currentTool == ToolType.SHAPE) && !isTempErasing) {
             drawActiveLivePath(canvas, base, strokeScale, isDarkPaper)
         }
 
@@ -478,14 +505,14 @@ class NoteCanvasView(context: Context) : View(context) {
             canvas.drawPath(lp, lassoPaint)
         }
 
-        // Eraser visual circle indicator while erasing
+        // Eraser visual circle cursor (both normal Eraser and Hold-to-Erase)
         eraserCursorNorm?.let { ep ->
             val radiusPx = (eraserSizeNorm / scale.coerceIn(1f, 3f)) * base.width()
-            eraserCursorPaint.strokeWidth = 2f / scale
+            eraserCursorPaint.strokeWidth = 2.5f / scale
             canvas.drawCircle(ep.x * base.width(), ep.y * base.height(), radiusPx, eraserCursorPaint)
         }
 
-        // Laser Pointer (Dot Only OR Trail + Glowing Tip)
+        // Laser Pointer
         if (laserDotOnly) {
             laserDotPos?.let { dp ->
                 val lx = dp.x * base.width()
@@ -586,7 +613,7 @@ class NoteCanvasView(context: Context) : View(context) {
         when (action) {
             MotionEvent.ACTION_DOWN -> {
                 ignoredPalmIds.clear()
-                swipeTriggered = false
+                pageSwipeDragX = 0f
 
                 if (isInsideWristGuard(event.getY(0))) {
                     ignoredPalmIds.add(actionPid)
@@ -609,6 +636,9 @@ class NoteCanvasView(context: Context) : View(context) {
                     return true
                 }
 
+                removeCallbacks(holdToEraseRunnable)
+                isTempErasing = false
+
                 val primaryTool = event.getToolType(valid[0])
                 val isStylus = primaryTool == MotionEvent.TOOL_TYPE_STYLUS || primaryTool == MotionEvent.TOOL_TYPE_ERASER
                 if (!isStylus) {
@@ -627,7 +657,8 @@ class NoteCanvasView(context: Context) : View(context) {
                     updateGestureFocus(event, valid)
                     swipeStartX = lastFocusX
                     swipeStartY = lastFocusY
-                    swipeTriggered = false
+                    swipeStartTime = System.currentTimeMillis()
+                    pageSwipeDragX = 0f
                 }
                 return true
             }
@@ -636,6 +667,23 @@ class NoteCanvasView(context: Context) : View(context) {
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID && !isGesturing) {
                     val idx = event.findPointerIndex(activePointerId)
                     if (idx >= 0) {
+                        // Cancel hold-to-erase if user moved away before 420ms
+                        if (!isTempErasing && currentTool == ToolType.PEN && holdToEraseEnabled) {
+                            val moveDist = hypot((event.getX(idx) - holdStartScreenX).toDouble(), (event.getY(idx) - holdStartScreenY).toDouble())
+                            if (moveDist > 16.0) {
+                                removeCallbacks(holdToEraseRunnable)
+                            }
+                        }
+
+                        if (isTempErasing) {
+                            screenToNormalized(event.getX(idx), event.getY(idx))?.let { pt ->
+                                eraserCursorNorm = pt
+                                eraseNear(pt)
+                                invalidate()
+                            }
+                            return true
+                        }
+
                         if (currentTool == ToolType.LASSO) {
                             screenToNormalized(event.getX(idx), event.getY(idx))?.let { pt ->
                                 if (resizingSelection) {
@@ -724,8 +772,7 @@ class NoteCanvasView(context: Context) : View(context) {
                         lastFocusY = event.getY(remaining[0])
                         lastSpan = 0f
                     } else if (remaining.isEmpty()) {
-                        isGesturing = false
-                        scheduleSharpTile()
+                        finishGesture()
                     }
                 }
                 return true
@@ -733,13 +780,15 @@ class NoteCanvasView(context: Context) : View(context) {
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 ignoredPalmIds.clear()
+                removeCallbacks(holdToEraseRunnable)
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
                     finishActivePointer(event.getToolType(actionIdx))
                 }
                 if (isGesturing) {
-                    scheduleSharpTile()
+                    finishGesture()
                 }
                 activePointerId = MotionEvent.INVALID_POINTER_ID
+                isTempErasing = false
                 eraserCursorNorm = null
                 isGesturing = false
                 lastSpan = 0f
@@ -763,6 +812,8 @@ class NoteCanvasView(context: Context) : View(context) {
             lastFocusY = y
             swipeStartX = x
             swipeStartY = y
+            swipeStartTime = System.currentTimeMillis()
+            pageSwipeDragX = 0f
             return
         }
 
@@ -825,13 +876,34 @@ class NoteCanvasView(context: Context) : View(context) {
         }
 
         activePointerId = pid
+        isTempErasing = false
         activePoints.clear()
         activePath.reset()
         erasedInGesture = false
+
+        // Arm Hold-to-Erase timer when Pen is selected
+        if (currentTool == ToolType.PEN && holdToEraseEnabled && toolType != MotionEvent.TOOL_TYPE_ERASER) {
+            holdStartScreenX = x
+            holdStartScreenY = y
+            holdStartNorm = pt
+            removeCallbacks(holdToEraseRunnable)
+            postDelayed(holdToEraseRunnable, 420L)
+        }
+
         handleDrawPoint(pt.copy(p = event.getPressure(idx)), isStart = true, isEraserStylus = toolType == MotionEvent.TOOL_TYPE_ERASER)
     }
 
     private fun finishActivePointer(toolType: Int) {
+        removeCallbacks(holdToEraseRunnable)
+        if (isTempErasing) {
+            isTempErasing = false
+            eraserCursorNorm = null
+            invalidate()
+            if (erasedInGesture) emitChanged()
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            return
+        }
+
         when {
             currentTool == ToolType.LASSO -> {
                 if (resizingSelection) {
@@ -865,9 +937,28 @@ class NoteCanvasView(context: Context) : View(context) {
         activePointerId = MotionEvent.INVALID_POINTER_ID
     }
 
+    private fun finishGesture() {
+        isGesturing = false
+        if (scale <= 1.06f && abs(pageSwipeDragX) > 20f) {
+            val elapsed = (System.currentTimeMillis() - swipeStartTime).coerceAtLeast(1L)
+            val isQuickFlick = elapsed < 260L && abs(pageSwipeDragX) > 45f
+            val isFarDrag = abs(pageSwipeDragX) > width * 0.12f
+            val dir = if (pageSwipeDragX < 0) 1 else -1
+            pageSwipeDragX = 0f
+            invalidate()
+            if (isQuickFlick || isFarDrag) {
+                onPageSwipe?.invoke(dir)
+            }
+        } else {
+            pageSwipeDragX = 0f
+            invalidate()
+            scheduleSharpTile()
+        }
+    }
+
     private fun scheduleSharpTile() {
         removeCallbacks(tileRequestRunnable)
-        postDelayed(tileRequestRunnable, 160)
+        postDelayed(tileRequestRunnable, 140)
     }
 
     private fun selectStrokesInsideLasso() {
@@ -942,12 +1033,6 @@ class NoteCanvasView(context: Context) : View(context) {
         emitChanged()
     }
 
-    /**
-     * Supports BOTH:
-     * - Whole-Stroke Eraser (eraserPartialMode == false)
-     * - Partial / Touch-Spot Eraser (eraserPartialMode == true): splits vector strokes cleanly,
-     *   removing ONLY the points inside the eraser radius!
-     */
     private fun eraseNear(pt: StrokePoint) {
         val threshold = eraserSizeNorm / scale.coerceIn(1f, 3f)
         var changed = false
@@ -974,7 +1059,6 @@ class NoteCanvasView(context: Context) : View(context) {
                     continue
                 }
 
-                // Split freehand stroke into surviving segments outside the eraser circle
                 var strokeModified = false
                 val currentSeg = mutableListOf<StrokePoint>()
                 for (p in st.points) {
@@ -1056,17 +1140,8 @@ class NoteCanvasView(context: Context) : View(context) {
         lastFocusX = focusX
         lastFocusY = focusY
 
-        if (scale <= 1.08f && !swipeTriggered) {
-            val totalDx = focusX - swipeStartX
-            val totalDy = focusY - swipeStartY
-            if (abs(totalDx) > width * 0.22f && abs(totalDx) > abs(totalDy) * 1.6f) {
-                swipeTriggered = true
-                onPageSwipe?.invoke(if (totalDx < 0) 1 else -1)
-                return
-            }
-        }
-
-        if (scale > 1.02f) {
+        if (scale > 1.05f) {
+            pageSwipeDragX = 0f
             offsetX += dx
             offsetY += dy
             val maxPanX = width * (scale - 0.4f)
@@ -1076,6 +1151,12 @@ class NoteCanvasView(context: Context) : View(context) {
         } else {
             offsetX = 0f
             offsetY = 0f
+            // Smooth live horizontal slide as user drags to flip page!
+            val totalDx = focusX - swipeStartX
+            val totalDy = focusY - swipeStartY
+            if (abs(totalDx) > abs(totalDy) * 1.15f) {
+                pageSwipeDragX = totalDx.coerceIn(-width * 0.42f, width * 0.42f)
+            }
         }
         invalidate()
     }
@@ -1084,5 +1165,6 @@ class NoteCanvasView(context: Context) : View(context) {
         super.onDetachedFromWindow()
         removeCallbacks(tileRequestRunnable)
         removeCallbacks(clearLaserRunnable)
+        removeCallbacks(holdToEraseRunnable)
     }
 }

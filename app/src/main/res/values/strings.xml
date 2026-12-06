@@ -60,6 +60,7 @@
     <string name="eraser_stroke">Whole Stroke</string>
     <string name="eraser_partial">Touch Spot Only</string>
     <string name="eraser_hl_only">Highlighter Only</string>
+    <string name="eraser_hold_pen">Hold Pen to Erase</string>
     <string name="laser_trail">Laser Trail</string>
     <string name="laser_dot">Laser Dot Only</string>
     <string name="shape_line">Line</string>

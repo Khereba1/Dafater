@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +87,7 @@ fun EditorScreen(
     var eraserPartialMode by remember { mutableStateOf(false) }
     var eraserHlOnly by remember { mutableStateOf(false) }
     var eraserSizeNorm by remember { mutableFloatStateOf(0.025f) }
+    var holdToEraseEnabled by remember { mutableStateOf(true) }
     var laserDotOnly by remember { mutableStateOf(false) }
 
     var oneFingerDraw by remember { mutableStateOf(true) }
@@ -140,7 +142,7 @@ fun EditorScreen(
         var bmp: Bitmap? = null
         if (page.type == PageType.PDF && page.pdfPageIndex != null && pdfEngine != null) {
             aspect = pdfEngine.getPageAspect(page.pdfPageIndex)
-            bmp = pdfEngine.renderFullPage(page.pdfPageIndex, 1600)
+            bmp = pdfEngine.renderFullPage(page.pdfPageIndex, 2400)
         }
         canvasViewRef?.updatePageContent(
             aspect = aspect,
@@ -152,6 +154,15 @@ fun EditorScreen(
         val updated = notebook.copy(lastPageIndex = pageIdx)
         notebook = updated
         repo.updateNotebook(updated)
+        // Prefetch adjacent PDF pages in background for instant, smooth page flipping
+        if (pdfEngine != null) {
+            notebook.pages.getOrNull(pageIdx + 1)?.pdfPageIndex?.let { nextIdx ->
+                scope.launch { pdfEngine.prefetchPage(nextIdx, 2400) }
+            }
+            notebook.pages.getOrNull(pageIdx - 1)?.pdfPageIndex?.let { prevIdx ->
+                scope.launch { pdfEngine.prefetchPage(prevIdx, 2400) }
+            }
+        }
     }
 
     val activeColor = if (tool == ToolType.HIGHLIGHTER) hlColor else penColor
@@ -184,6 +195,7 @@ fun EditorScreen(
                 view.eraserPartialMode = eraserPartialMode
                 view.eraserHighlighterOnly = eraserHlOnly
                 view.eraserSizeNorm = eraserSizeNorm
+                view.holdToEraseEnabled = holdToEraseEnabled
                 view.laserDotOnly = laserDotOnly
                 view.pdfDarkMode = pdfDarkMode
                 view.wristGuardHeightPx = wristGuardPx
@@ -208,7 +220,7 @@ fun EditorScreen(
                     if (page != null && page.type == PageType.PDF && page.pdfPageIndex != null && pdfEngine != null) {
                         tileJob?.cancel()
                         tileJob = scope.launch {
-                            val maxDim = maxOf(view.width, view.height).coerceIn(1200, 2200)
+                            val maxDim = (maxOf(view.width, view.height) * 1.45f).roundToInt().coerceIn(1800, 3000)
                             val tile = pdfEngine.renderSharpTile(page.pdfPageIndex, normRect, maxDim)
                             if (tile != null) view.updateSharpTile(tile)
                         }
@@ -492,6 +504,12 @@ fun EditorScreen(
                                         label = { Text(stringResource(R.string.eraser_hl_only)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    FilterChip(
+                                        selected = holdToEraseEnabled,
+                                        onClick = { holdToEraseEnabled = !holdToEraseEnabled },
+                                        label = { Text(stringResource(R.string.eraser_hold_pen)) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                     Slider(
                                         value = eraserSizeNorm,
                                         onValueChange = { eraserSizeNorm = it },
@@ -596,7 +614,7 @@ fun EditorScreen(
                             if (tool == ToolType.HIGHLIGHTER) showStyleTray = !showStyleTray else { tool = ToolType.HIGHLIGHTER; showStyleTray = false }
                         }
                         DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category, hudFg) {
-                            if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = true }
+                            if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = false }
                         }
                         DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
                             tool = ToolType.TEXT; showStyleTray = false
@@ -606,10 +624,23 @@ fun EditorScreen(
                             Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
                         }
                         DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
-                            if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = true }
+                            if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = false }
                         }
-                        DockToolButton(tool == ToolType.ERASER, Icons.Rounded.AutoFixOff, hudFg) {
-                            if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = true }
+                        IconButton(
+                            onClick = {
+                                if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
+                            },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (tool == ToolType.ERASER) Color(0xFF14B8A6) else Color.Transparent)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_eraser),
+                                contentDescription = null,
+                                tint = if (tool == ToolType.ERASER) Color(0xFF042F2E) else hudFg,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
                         Box(
@@ -803,7 +834,16 @@ fun EditorScreen(
                                 val updated = notebook.copy(pages = newPages, lastPageIndex = newIdx)
                                 notebook = updated
                                 pageIdx = newIdx
-                                scope.launch { repo.updateNotebook(updated) }
+                                scope.launch { repo.updateNotebook(updated)
+        // Prefetch adjacent PDF pages in background for instant, smooth page flipping
+        if (pdfEngine != null) {
+            notebook.pages.getOrNull(pageIdx + 1)?.pdfPageIndex?.let { nextIdx ->
+                scope.launch { pdfEngine.prefetchPage(nextIdx, 2400) }
+            }
+            notebook.pages.getOrNull(pageIdx - 1)?.pdfPageIndex?.let { prevIdx ->
+                scope.launch { pdfEngine.prefetchPage(prevIdx, 2400) }
+            }
+        } }
                             }
                         },
                         modifier = Modifier.size(34.dp)
@@ -916,7 +956,16 @@ fun EditorScreen(
                                 val updated = notebook.copy(pages = newList, lastPageIndex = pageIdx + 1)
                                 notebook = updated
                                 pageIdx += 1
-                                scope.launch { repo.updateNotebook(updated) }
+                                scope.launch { repo.updateNotebook(updated)
+        // Prefetch adjacent PDF pages in background for instant, smooth page flipping
+        if (pdfEngine != null) {
+            notebook.pages.getOrNull(pageIdx + 1)?.pdfPageIndex?.let { nextIdx ->
+                scope.launch { pdfEngine.prefetchPage(nextIdx, 2400) }
+            }
+            notebook.pages.getOrNull(pageIdx - 1)?.pdfPageIndex?.let { prevIdx ->
+                scope.launch { pdfEngine.prefetchPage(prevIdx, 2400) }
+            }
+        } }
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {

@@ -193,7 +193,18 @@ fun EditorScreen(
             .fillMaxSize()
             .background(canvasBackdrop)
     ) {
-        // 1. SINGLE OR SPLIT CANVAS WORKSPACE
+        // 1. SINGLE OR SPLIT CANVAS WORKSPACE (clears top HUD + tabs cleanly; expands 100% in fullscreen!)
+        val workspaceTopPad = when {
+            !uiVisible -> 0.dp
+            showTabsBar -> 90.dp
+            else -> 54.dp
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (uiVisible) Modifier.statusBarsPadding() else Modifier)
+                .padding(top = workspaceTopPad)
+        ) {
         val secondNb = splitNotebook
         if (secondNb == null) {
             NotebookPane(
@@ -337,6 +348,8 @@ fun EditorScreen(
             }
         }
 
+        }
+
         // 2. WRIST GUARD RESIZE HANDLE
         if (wristGuardEnabled) {
             Box(
@@ -373,24 +386,24 @@ fun EditorScreen(
             }
         }
 
-        // 3. TOP HUD BAR + AUTO-SHOWING SESSION TABS STRIP
+        // 3. UNIFIED TOP HUD BAR + INTEGRATED SESSION TABS STRIP
         AnimatedVisibility(
             visible = uiVisible,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = hudBg,
-                    contentColor = hudFg,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, hudBorder, RoundedCornerShape(16.dp))
-                ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = hudBg,
+                contentColor = hudFg,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, hudBorder, RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
@@ -621,70 +634,72 @@ fun EditorScreen(
                             Icon(Icons.Rounded.Fullscreen, contentDescription = null, tint = hudFg, modifier = Modifier.size(19.dp))
                         }
                     }
-                }
 
-                // Slim Session Tab Strip — visible ONLY when 2+ notebooks are open!
-                if (showTabsBar) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        openTabs.forEach { tabNb ->
-                            val isSel = tabNb.id == primaryNotebook.id
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSel) activeChipBg else hudBg,
-                                contentColor = if (isSel) activeChipFg else hudFg,
-                                shadowElevation = 2.dp,
-                                modifier = Modifier
-                                    .border(
-                                        1.dp,
-                                        if (isSel) Color(0xFF14B8A6) else hudBorder,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable {
-                                        onSelectTab(tabNb.id)
-                                        activePane = 0
-                                    }
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    // Integrated Session Tab Strip inside the unified Top HUD Bar (visible only when 2+ notebooks are open)
+                    if (showTabsBar) {
+                        HorizontalDivider(color = hudBorder.copy(alpha = 0.65f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            openTabs.forEach { tabNb ->
+                                val isSel = tabNb.id == primaryNotebook.id
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSel) activeChipBg else hudChipBg,
+                                    contentColor = if (isSel) activeChipFg else hudFg,
+                                    modifier = Modifier
+                                        .height(26.dp)
+                                        .border(
+                                            1.dp,
+                                            if (isSel) Color(0xFF14B8A6) else Color.Transparent,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable {
+                                            onSelectTab(tabNb.id)
+                                            activePane = 0
+                                        }
                                 ) {
-                                    Text(
-                                        text = tabNb.title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 130.dp)
-                                    )
-                                    Icon(
-                                        Icons.Rounded.Close,
-                                        contentDescription = null,
-                                        tint = (if (isSel) activeChipFg else hudMuted),
-                                        modifier = Modifier
-                                            .size(15.dp)
-                                            .clickable { onCloseTab(tabNb.id) }
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = tabNb.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 126.dp)
+                                        )
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = null,
+                                            tint = if (isSel) activeChipFg else hudMuted,
+                                            modifier = Modifier
+                                                .size(13.dp)
+                                                .clickable { onCloseTab(tabNb.id) }
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = hudBg,
-                            contentColor = hudFg,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .border(1.dp, hudBorder, CircleShape)
-                                .clickable { pickerMode = "TAB" }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = hudChipBg,
+                                contentColor = hudFg,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .border(1.dp, hudBorder.copy(alpha = 0.7f), CircleShape)
+                                    .clickable { pickerMode = "TAB" }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                }
                             }
                         }
                     }

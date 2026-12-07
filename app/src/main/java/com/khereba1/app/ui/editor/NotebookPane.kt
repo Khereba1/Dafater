@@ -31,6 +31,8 @@ data class SharedToolSettings(
     val shapeKind: ShapeKind,
     val activeColor: Long,
     val penColor: Long,
+    val textColor: Long,
+    val textSizeSp: Float,
     val widthPx: Float,
     val oneFingerDraw: Boolean,
     val eraserPartialMode: Boolean,
@@ -79,7 +81,7 @@ fun NotebookPane(
     onActivate: () -> Unit,
     onNotebookUpdated: (Notebook) -> Unit,
     onCloseSplitPane: (() -> Unit)? = null,
-    onRequestAddText: (onConfirm: (String) -> Unit) -> Unit,
+    onRequestTextDialog: (existing: TextAnnotation?, onSave: (text: String, color: Long, sizeSp: Float) -> Unit, onDelete: (() -> Unit)?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -255,26 +257,64 @@ fun NotebookPane(
                     view.onSelectionChanged = { c -> controller.selectedCount = c }
                     view.onTextTap = { nx, ny ->
                         onActivate()
-                        onRequestAddText { text ->
-                            val page = currentPage
-                            if (text.isNotBlank() && page != null) {
-                                val cur = history.getOrNull(historyPos) ?: PageStrokesFile()
-                                val added = TextAnnotation(
-                                    id = UUID.randomUUID().toString(),
-                                    x = nx,
-                                    y = ny,
-                                    text = text.trim(),
-                                    colorArgb = settings.penColor,
-                                    sizeSp = 28f
-                                )
-                                val updatedData = cur.copy(texts = cur.texts + added)
-                                val trimmed = history.take(historyPos + 1) + listOf(updatedData)
-                                history = trimmed
-                                historyPos = history.lastIndex
-                                view.updateDataFromExternal(updatedData)
-                                scope.launch { repo.savePageData(page.id, updatedData) }
+                        onRequestTextDialog(
+                            null,
+                            { text, color, size ->
+                                val page = currentPage
+                                if (text.isNotBlank() && page != null) {
+                                    val cur = history.getOrNull(historyPos) ?: PageStrokesFile()
+                                    val added = TextAnnotation(
+                                        id = UUID.randomUUID().toString(),
+                                        x = nx,
+                                        y = ny,
+                                        text = text.trim(),
+                                        colorArgb = color,
+                                        sizeSp = size
+                                    )
+                                    val updatedData = cur.copy(texts = cur.texts + added)
+                                    val trimmed = history.take(historyPos + 1) + listOf(updatedData)
+                                    history = trimmed
+                                    historyPos = history.lastIndex
+                                    view.updateDataFromExternal(updatedData)
+                                    scope.launch { repo.savePageData(page.id, updatedData) }
+                                }
+                            },
+                            null
+                        )
+                    }
+                    view.onEditTextTap = { existing ->
+                        onActivate()
+                        onRequestTextDialog(
+                            existing,
+                            { text, color, size ->
+                                val page = currentPage
+                                if (text.isNotBlank() && page != null) {
+                                    val cur = history.getOrNull(historyPos) ?: PageStrokesFile()
+                                    val updatedList = cur.texts.map {
+                                        if (it.id == existing.id) it.copy(text = text.trim(), colorArgb = color, sizeSp = size)
+                                        else it
+                                    }
+                                    val updatedData = cur.copy(texts = updatedList)
+                                    val trimmed = history.take(historyPos + 1) + listOf(updatedData)
+                                    history = trimmed
+                                    historyPos = history.lastIndex
+                                    view.updateDataFromExternal(updatedData)
+                                    scope.launch { repo.savePageData(page.id, updatedData) }
+                                }
+                            },
+                            {
+                                val page = currentPage
+                                if (page != null) {
+                                    val cur = history.getOrNull(historyPos) ?: PageStrokesFile()
+                                    val updatedData = cur.copy(texts = cur.texts.filterNot { it.id == existing.id })
+                                    val trimmed = history.take(historyPos + 1) + listOf(updatedData)
+                                    history = trimmed
+                                    historyPos = history.lastIndex
+                                    view.updateDataFromExternal(updatedData)
+                                    scope.launch { repo.savePageData(page.id, updatedData) }
+                                }
                             }
-                        }
+                        )
                     }
                     view.onPageDataChanged = { newData ->
                         onActivate()

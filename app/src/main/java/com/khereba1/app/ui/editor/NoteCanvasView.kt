@@ -71,6 +71,7 @@ class NoteCanvasView(context: Context) : View(context) {
     var onZoomChanged: ((zoomScale: Float) -> Unit)? = null
     var onRequestSharpTile: ((normRect: RectF, zoomScale: Float) -> Unit)? = null
     var onTextTap: ((normX: Float, normY: Float) -> Unit)? = null
+    var onEditTextTap: ((TextAnnotation) -> Unit)? = null
     var onSelectionChanged: ((count: Int) -> Unit)? = null
 
     private var pageAspect: Float = PaperTemplateRenderer.A4_RATIO
@@ -122,9 +123,10 @@ class NoteCanvasView(context: Context) : View(context) {
         }
     }
 
-    // Lasso state
+    // Lasso state (supports BOTH strokes AND text annotations!)
     private val lassoPolygon = mutableListOf<StrokePoint>()
     private val selectedIndices = mutableSetOf<Int>()
+    private val selectedTextIndices = mutableSetOf<Int>()
     private var draggingSelection = false
     private var resizingSelection = false
     private var lastDragNorm: StrokePoint? = null
@@ -132,6 +134,7 @@ class NoteCanvasView(context: Context) : View(context) {
     private var resizeAnchorY = 0f
     private var resizeStartDist = 1f
     private var resizeSnapshot: Map<Int, Stroke> = emptyMap()
+    private var resizeTextSnapshot: Map<Int, TextAnnotation> = emptyMap()
 
     // Laser state (supports Quick Trail, Multi-Stroke Explain, and Dot Only)
     private val laserPoints = mutableListOf<StrokePoint>()
@@ -256,6 +259,7 @@ class NoteCanvasView(context: Context) : View(context) {
         strokes = initialData.strokes.toMutableList()
         texts = initialData.texts.toMutableList()
         selectedIndices.clear()
+        selectedTextIndices.clear()
         pageSwipeDragX = 0f
         onSelectionChanged?.invoke(0)
         if (resetViewport) {
@@ -276,6 +280,7 @@ class NoteCanvasView(context: Context) : View(context) {
         strokes = data.strokes.toMutableList()
         texts = data.texts.toMutableList()
         selectedIndices.clear()
+        selectedTextIndices.clear()
         onSelectionChanged?.invoke(0)
         invalidate()
     }
@@ -337,6 +342,7 @@ class NoteCanvasView(context: Context) : View(context) {
         val kept = strokes.filterIndexed { idx, _ -> idx !in selectedIndices }
         strokes = kept.toMutableList()
         selectedIndices.clear()
+        selectedTextIndices.clear()
         onSelectionChanged?.invoke(0)
         invalidate()
         emitChanged()
@@ -423,7 +429,7 @@ class NoteCanvasView(context: Context) : View(context) {
     }
 
     private fun selectionNormBounds(): RectF? {
-        if (selectedIndices.isEmpty()) return null
+        if (selectedIndices.isEmpty() && selectedTextIndices.isEmpty()) return null
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
         var maxX = Float.MIN_VALUE
@@ -436,6 +442,14 @@ class NoteCanvasView(context: Context) : View(context) {
                 maxX = max(maxX, pt.x)
                 maxY = max(maxY, pt.y)
             }
+        }
+        for (idx in selectedTextIndices) {
+            val note = texts.getOrNull(idx) ?: continue
+            val tb = textNormBounds(note)
+            minX = min(minX, tb.left)
+            minY = min(minY, tb.top)
+            maxX = max(maxX, tb.right)
+            maxY = max(maxY, tb.bottom)
         }
         return if (minX <= maxX) RectF(minX, minY, maxX, maxY) else null
     }
@@ -798,6 +812,15 @@ class NoteCanvasView(context: Context) : View(context) {
                                             )
                                         }
                                     }
+                                    for ((tIdx, orig) in resizeTextSnapshot) {
+                                        if (tIdx in texts.indices) {
+                                            texts[tIdx] = orig.copy(
+                                                x = (resizeAnchorX + (orig.x - resizeAnchorX) * factor).coerceIn(0f, 0.95f),
+                                                y = (resizeAnchorY + (orig.y - resizeAnchorY) * factor).coerceIn(0.02f, 0.98f),
+                                                sizeSp = (orig.sizeSp * factor).coerceIn(14f, 84f)
+                                            )
+                                        }
+                                    }
                                 } else if (draggingSelection) {
                                     val prev = lastDragNorm ?: pt
                                     val dx = pt.x - prev.x
@@ -809,6 +832,13 @@ class NoteCanvasView(context: Context) : View(context) {
                                             points = st.points.map { p ->
                                                 p.copy(x = (p.x + dx).coerceIn(0f, 1f), y = (p.y + dy).coerceIn(0f, 1f))
                                             }
+                                        )
+                                    }
+                                    for (tIdx in selectedTextIndices) {
+                                        val note = texts.getOrNull(tIdx) ?: continue
+                                        texts[tIdx] = note.copy(
+                                            x = (note.x + dx).coerceIn(0f, 0.95f),
+                                            y = (note.y + dy).coerceIn(0.02f, 0.98f)
                                         )
                                     }
                                 } else {
@@ -944,7 +974,17 @@ class NoteCanvasView(context: Context) : View(context) {
         val pt = screenToNormalized(x, y) ?: return
 
         if (currentTool == ToolType.TEXT) {
-            onTextTap?.invoke(pt.x, pt.y)
+            // Check if user tapped an existing text note -> open Edit dialog instead of adding a new one!
+            val hit = texts.lastOrNull { note ->
+                val tb = textNormBounds(note)
+                val pad = 0.025f
+                pt.x in (tb.left - pad)..(tb.right + pad) && pt.y in (tb.top - pad)..(tb.bottom + pad)
+            }
+            if (hit != null) {
+                onEditTextTap?.invoke(hit)
+            } else {
+                onTextTap?.invoke(pt.x, pt.y)
+            }
             return
         }
 
@@ -966,6 +1006,7 @@ class NoteCanvasView(context: Context) : View(context) {
                     resizeAnchorY = nb.top
                     resizeStartDist = hypot((pt.x - resizeAnchorX).toDouble(), (pt.y - resizeAnchorY).toDouble()).toFloat().coerceAtLeast(0.02f)
                     resizeSnapshot = selectedIndices.mapNotNull { i -> strokes.getOrNull(i)?.let { i to it } }.toMap()
+                    resizeTextSnapshot = selectedTextIndices.mapNotNull { i -> texts.getOrNull(i)?.let { i to it } }.toMap()
                 }
             } else if (box != null && box.contains(px, py)) {
                 draggingSelection = true
@@ -975,6 +1016,7 @@ class NoteCanvasView(context: Context) : View(context) {
                 draggingSelection = false
                 resizingSelection = false
                 selectedIndices.clear()
+                selectedTextIndices.clear()
                 onSelectionChanged?.invoke(0)
                 lassoPolygon.clear()
                 lassoPolygon.add(pt)
@@ -1042,6 +1084,7 @@ class NoteCanvasView(context: Context) : View(context) {
                 if (resizingSelection) {
                     resizingSelection = false
                     resizeSnapshot = emptyMap()
+                    resizeTextSnapshot = emptyMap()
                     emitChanged()
                 } else if (draggingSelection) {
                     draggingSelection = false
@@ -1105,6 +1148,7 @@ class NoteCanvasView(context: Context) : View(context) {
 
     private fun selectStrokesInsideLasso() {
         selectedIndices.clear()
+        selectedTextIndices.clear()
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
         var maxX = Float.MIN_VALUE
@@ -1119,7 +1163,13 @@ class NoteCanvasView(context: Context) : View(context) {
                 selectedIndices.add(idx)
             }
         }
-        onSelectionChanged?.invoke(selectedIndices.size)
+        texts.forEachIndexed { idx, note ->
+            val tb = textNormBounds(note)
+            if (RectF.intersects(box, tb)) {
+                selectedTextIndices.add(idx)
+            }
+        }
+        onSelectionChanged?.invoke(selectedIndices.size + selectedTextIndices.size)
     }
 
     private fun handleDrawPoint(pt: StrokePoint, isStart: Boolean, isEraserStylus: Boolean) {

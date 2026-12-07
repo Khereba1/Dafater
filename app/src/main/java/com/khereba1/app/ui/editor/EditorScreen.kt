@@ -43,6 +43,12 @@ import kotlin.math.roundToInt
 
 private enum class DockPosition { INTEGRATED, RIGHT, LEFT, TOP, BOTTOM }
 
+private data class TextDialogRequest(
+    val existing: TextAnnotation?,
+    val onSave: (String, Long, Float) -> Unit,
+    val onDelete: (() -> Unit)?
+)
+
 private val PenColors = listOf(
     0xFF111827L,
     0xFF1D4ED8L,
@@ -109,6 +115,8 @@ fun EditorScreen(
     var shapeKind by remember { mutableStateOf(ShapeKind.LINE) }
     var penColor by remember { mutableLongStateOf(PenColors.first()) }
     var hlColor by remember { mutableLongStateOf(HighlightColors.first()) }
+    var textColor by remember { mutableLongStateOf(PenColors.first()) }
+    var textSizeSp by remember { mutableFloatStateOf(28f) }
     var widthPx by remember { mutableFloatStateOf(5.5f) }
 
     var eraserPartialMode by remember { mutableStateOf(prefs.getBoolean("eraser_partial", true)) }
@@ -140,7 +148,7 @@ fun EditorScreen(
     var showAddPageDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var pickerMode by remember { mutableStateOf<String?>(null) } // "TAB" or "SPLIT"
-    var pendingTextCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    var textDialogRequest by remember { mutableStateOf<TextDialogRequest?>(null) }
 
     var dockOffsetX by remember { mutableFloatStateOf(0f) }
     var dockOffsetY by remember { mutableFloatStateOf(0f) }
@@ -162,6 +170,8 @@ fun EditorScreen(
         shapeKind = shapeKind,
         activeColor = activeColor,
         penColor = penColor,
+        textColor = textColor,
+        textSizeSp = textSizeSp,
         widthPx = widthPx,
         oneFingerDraw = oneFingerDraw,
         eraserPartialMode = eraserPartialMode,
@@ -220,7 +230,7 @@ fun EditorScreen(
                 darkTheme = darkTheme,
                 onActivate = { activePane = 0 },
                 onNotebookUpdated = onNotebookUpdated,
-                onRequestAddText = { cb -> pendingTextCallback = cb },
+                onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                 modifier = Modifier.fillMaxSize()
             )
         } else if (isLandscape) {
@@ -237,7 +247,7 @@ fun EditorScreen(
                     darkTheme = darkTheme,
                     onActivate = { activePane = 0 },
                     onNotebookUpdated = onNotebookUpdated,
-                    onRequestAddText = { cb -> pendingTextCallback = cb },
+                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxHeight()
                         .weight(splitRatio)
@@ -280,7 +290,7 @@ fun EditorScreen(
                         splitNotebook = null
                         activePane = 0
                     },
-                    onRequestAddText = { cb -> pendingTextCallback = cb },
+                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxHeight()
                         .weight(1f - splitRatio)
@@ -300,7 +310,7 @@ fun EditorScreen(
                     darkTheme = darkTheme,
                     onActivate = { activePane = 0 },
                     onNotebookUpdated = onNotebookUpdated,
-                    onRequestAddText = { cb -> pendingTextCallback = cb },
+                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(splitRatio)
@@ -343,7 +353,7 @@ fun EditorScreen(
                         splitNotebook = null
                         activePane = 0
                     },
-                    onRequestAddText = { cb -> pendingTextCallback = cb },
+                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f - splitRatio)
@@ -707,101 +717,115 @@ fun EditorScreen(
                         }
                     }
 
-                    // Integrated Horizontal Tools Row inside the unified Top HUD Bar!
+                    // Integrated Horizontal Tools Row: Drawing tools on Start, Input modes (Draw/Palm) neatly pushed to End!
                     if (dockPosition == DockPosition.INTEGRATED) {
                         HorizontalDivider(color = hudBorder.copy(alpha = 0.65f))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit, hudFg) {
-                                if (tool == ToolType.PEN) showStyleTray = !showStyleTray else { tool = ToolType.PEN; showStyleTray = false }
-                            }
-                            DockToolButton(tool == ToolType.HIGHLIGHTER, Icons.Rounded.Brush, hudFg) {
-                                if (tool == ToolType.HIGHLIGHTER) showStyleTray = !showStyleTray else { tool = ToolType.HIGHLIGHTER; showStyleTray = false }
-                            }
-                            DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category, hudFg) {
-                                if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = false }
-                            }
-                            DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
-                                tool = ToolType.TEXT; showStyleTray = false
-                            }
-                            DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture, hudFg) {
-                                tool = ToolType.LASSO; showStyleTray = false
-                                Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
-                            }
-                            DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
-                                if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = false }
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
-                                },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (tool == ToolType.ERASER) Color(0xFF14B8A6) else Color.Transparent)
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState())
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_eraser),
-                                    contentDescription = null,
-                                    tint = if (tool == ToolType.ERASER) Color(0xFF042F2E) else hudFg,
-                                    modifier = Modifier.size(19.dp)
-                                )
+                                DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit, hudFg) {
+                                    if (tool == ToolType.PEN) showStyleTray = !showStyleTray else { tool = ToolType.PEN; showStyleTray = false }
+                                }
+                                DockToolButton(tool == ToolType.HIGHLIGHTER, Icons.Rounded.Brush, hudFg) {
+                                    if (tool == ToolType.HIGHLIGHTER) showStyleTray = !showStyleTray else { tool = ToolType.HIGHLIGHTER; showStyleTray = false }
+                                }
+                                DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category, hudFg) {
+                                    if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = false }
+                                }
+                                DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
+                                    if (tool == ToolType.TEXT) showStyleTray = !showStyleTray else { tool = ToolType.TEXT; showStyleTray = false }
+                                }
+                                DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture, hudFg) {
+                                    tool = ToolType.LASSO; showStyleTray = false
+                                    Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
+                                }
+                                DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
+                                    if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = false }
+                                }
+                                CompactCircleAction(
+                                    selected = tool == ToolType.ERASER,
+                                    selectedBg = Color(0xFF14B8A6),
+                                    onClick = {
+                                        if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
+                                    }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_eraser),
+                                        contentDescription = null,
+                                        tint = if (tool == ToolType.ERASER) Color(0xFF042F2E) else hudFg,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                val indCol: Long? = when (tool) {
+                                    ToolType.PEN, ToolType.SHAPE -> penColor
+                                    ToolType.TEXT -> textColor
+                                    ToolType.HIGHLIGHTER -> hlColor
+                                    ToolType.LASER -> laserColor
+                                    ToolType.ERASER, ToolType.LASSO -> null
+                                }
+                                if (indCol != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 3.dp)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(indCol))
+                                            .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
+                                            .clickable { showStyleTray = !showStyleTray }
+                                    )
+                                }
                             }
-                            val indCol: Long? = when (tool) {
-                                ToolType.PEN, ToolType.SHAPE, ToolType.TEXT -> penColor
-                                ToolType.HIGHLIGHTER -> hlColor
-                                ToolType.LASER -> laserColor
-                                ToolType.ERASER, ToolType.LASSO -> null
-                            }
-                            if (indCol != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 4.dp)
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(indCol))
-                                        .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
-                                        .clickable { if (tool != ToolType.TEXT) showStyleTray = !showStyleTray }
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    oneFingerDraw = !oneFingerDraw
-                                    val msg = if (oneFingerDraw) context.getString(R.string.mode_draw_one_finger)
-                                    else context.getString(R.string.mode_read_pan)
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                },
+
+                            VerticalDivider(
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (oneFingerDraw) activeChipBg else Color.Transparent)
+                                    .padding(horizontal = 8.dp)
+                                    .height(20.dp),
+                                color = hudBorder
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
-                                    contentDescription = null,
-                                    tint = if (oneFingerDraw) activeChipFg else hudMuted,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { wristGuardEnabled = !wristGuardEnabled },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (wristGuardEnabled) activeChipBg else Color.Transparent)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BackHand,
-                                    contentDescription = null,
-                                    tint = if (wristGuardEnabled) activeChipFg else hudMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                CompactCircleAction(
+                                    selected = oneFingerDraw,
+                                    selectedBg = activeChipBg,
+                                    onClick = {
+                                        oneFingerDraw = !oneFingerDraw
+                                        val msg = if (oneFingerDraw) context.getString(R.string.mode_draw_one_finger)
+                                        else context.getString(R.string.mode_read_pan)
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
+                                        contentDescription = null,
+                                        tint = if (oneFingerDraw) activeChipFg else hudMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                CompactCircleAction(
+                                    selected = wristGuardEnabled,
+                                    selectedBg = activeChipBg,
+                                    onClick = { wristGuardEnabled = !wristGuardEnabled }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.BackHand,
+                                        contentDescription = null,
+                                        tint = if (wristGuardEnabled) activeChipFg else hudMuted,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -950,6 +974,42 @@ fun EditorScreen(
                                         }
                                     }
                                 }
+                                ToolType.TEXT -> {
+                                    val rows = PenColors.chunked(4)
+                                    rows.forEach { rowColors ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            rowColors.forEach { c ->
+                                                val sel = textColor == c
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(if (sel) 28.dp else 24.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(c))
+                                                        .border(
+                                                            width = if (sel) 2.5.dp else 1.dp,
+                                                            color = if (sel) Color(0xFF14B8A6) else Color.Gray.copy(alpha = 0.5f),
+                                                            shape = CircleShape
+                                                        )
+                                                        .clickable { textColor = c }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.text_size_label, textSizeSp.roundToInt()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = hudMuted
+                                    )
+                                    Slider(
+                                        value = textSizeSp,
+                                        onValueChange = { textSizeSp = it },
+                                        valueRange = 16f..64f,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 else -> {
                                     if (tool == ToolType.SHAPE) {
                                         Row(
@@ -1034,7 +1094,7 @@ fun EditorScreen(
                     if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = false }
                 }
                 DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
-                    tool = ToolType.TEXT; showStyleTray = false
+                    if (tool == ToolType.TEXT) showStyleTray = !showStyleTray else { tool = ToolType.TEXT; showStyleTray = false }
                 }
                 DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture, hudFg) {
                     tool = ToolType.LASSO; showStyleTray = false
@@ -1043,25 +1103,24 @@ fun EditorScreen(
                 DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
                     if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = false }
                 }
-                IconButton(
+                CompactCircleAction(
+                    selected = tool == ToolType.ERASER,
+                    selectedBg = Color(0xFF14B8A6),
                     onClick = {
                         if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
-                    },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(if (tool == ToolType.ERASER) Color(0xFF14B8A6) else Color.Transparent)
+                    }
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_eraser),
                         contentDescription = null,
                         tint = if (tool == ToolType.ERASER) Color(0xFF042F2E) else hudFg,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
                 val indicatorColor: Long? = when (tool) {
-                    ToolType.PEN, ToolType.SHAPE, ToolType.TEXT -> penColor
+                    ToolType.PEN, ToolType.SHAPE -> penColor
+                    ToolType.TEXT -> textColor
                     ToolType.HIGHLIGHTER -> hlColor
                     ToolType.LASER -> laserColor
                     ToolType.ERASER, ToolType.LASSO -> null
@@ -1069,49 +1128,50 @@ fun EditorScreen(
                 if (indicatorColor != null) {
                     Box(
                         modifier = Modifier
-                            .padding(4.dp)
-                            .size(22.dp)
+                            .padding(3.dp)
+                            .size(20.dp)
                             .clip(CircleShape)
                             .background(Color(indicatorColor))
                             .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
-                            .clickable {
-                                if (tool != ToolType.TEXT) showStyleTray = !showStyleTray
-                            }
+                            .clickable { showStyleTray = !showStyleTray }
                     )
                 }
 
-                IconButton(
+                // Restored clean divider separating drawing tools from input modes!
+                if (isHorizontalDock) {
+                    VerticalDivider(modifier = Modifier.padding(horizontal = 4.dp).height(20.dp), color = hudBorder)
+                } else {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp).width(22.dp), color = hudBorder)
+                }
+
+                CompactCircleAction(
+                    selected = oneFingerDraw,
+                    selectedBg = activeChipBg,
                     onClick = {
                         oneFingerDraw = !oneFingerDraw
                         val msg = if (oneFingerDraw) context.getString(R.string.mode_draw_one_finger)
                         else context.getString(R.string.mode_read_pan)
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(if (oneFingerDraw) activeChipBg else Color.Transparent)
+                    }
                 ) {
                     Icon(
                         imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
                         contentDescription = null,
                         tint = if (oneFingerDraw) activeChipFg else hudMuted,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = { wristGuardEnabled = !wristGuardEnabled },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(if (wristGuardEnabled) activeChipBg else Color.Transparent)
+                CompactCircleAction(
+                    selected = wristGuardEnabled,
+                    selectedBg = activeChipBg,
+                    onClick = { wristGuardEnabled = !wristGuardEnabled }
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.BackHand,
                         contentDescription = null,
                         tint = if (wristGuardEnabled) activeChipFg else hudMuted,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -1401,29 +1461,82 @@ fun EditorScreen(
         )
     }
 
-    pendingTextCallback?.let { onConfirmText ->
-        var noteText by remember { mutableStateOf("") }
+    textDialogRequest?.let { req ->
+        var noteText by remember(req) { mutableStateOf(req.existing?.text ?: "") }
+        var dlgColor by remember(req) { mutableLongStateOf(req.existing?.colorArgb ?: textColor) }
+        var dlgSize by remember(req) { mutableFloatStateOf(req.existing?.sizeSp ?: textSizeSp) }
         AlertDialog(
-            onDismissRequest = { pendingTextCallback = null },
+            onDismissRequest = { textDialogRequest = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(stringResource(R.string.add_text_title)) },
+            title = { Text(stringResource(if (req.existing != null) R.string.edit_text_title else R.string.add_text_title)) },
             text = {
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    placeholder = { Text(stringResource(R.string.text_note_hint)) },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { noteText = it },
+                        placeholder = { Text(stringResource(R.string.text_note_hint)) },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    // Color picker inside Add/Edit Text dialog
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        PenColors.take(7).forEach { c ->
+                            val sel = dlgColor == c
+                            Box(
+                                modifier = Modifier
+                                    .size(if (sel) 26.dp else 22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(c))
+                                    .border(
+                                        width = if (sel) 2.5.dp else 1.dp,
+                                        color = if (sel) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { dlgColor = c }
+                            )
+                        }
+                    }
+                    // Font size slider inside Add/Edit Text dialog
+                    Column {
+                        Text(
+                            text = stringResource(R.string.text_size_label, dlgSize.roundToInt()),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = dlgSize,
+                            onValueChange = { dlgSize = it },
+                            valueRange = 16f..64f,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(onClick = {
-                    if (noteText.isNotBlank()) onConfirmText(noteText)
-                    pendingTextCallback = null
+                    if (noteText.isNotBlank()) {
+                        textColor = dlgColor
+                        textSizeSp = dlgSize
+                        req.onSave(noteText, dlgColor, dlgSize)
+                    }
+                    textDialogRequest = null
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingTextCallback = null }) { Text(stringResource(R.string.cancel)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (req.onDelete != null) {
+                        TextButton(onClick = {
+                            req.onDelete.invoke()
+                            textDialogRequest = null
+                        }) {
+                            Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { textDialogRequest = null }) { Text(stringResource(R.string.cancel)) }
+                }
             }
         )
     }
@@ -1486,24 +1599,41 @@ fun EditorScreen(
 }
 
 @Composable
+private fun CompactCircleAction(
+    selected: Boolean,
+    selectedBg: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(if (selected) selectedBg else Color.Transparent)
+            .clickable(onClick = onClick)
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun DockToolButton(
     selected: Boolean,
     icon: ImageVector,
     defaultTint: Color,
     onClick: () -> Unit
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(if (selected) Color(0xFF14B8A6) else Color.Transparent)
+    CompactCircleAction(
+        selected = selected,
+        selectedBg = Color(0xFF14B8A6),
+        onClick = onClick
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (selected) Color(0xFF042F2E) else defaultTint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }

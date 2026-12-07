@@ -98,4 +98,6 @@
     <string name="open_temp_only">عرض فقط (مؤقت)</string>
     <string name="add_to_library">إضافة إلى دفاتري</string>
     <string name="temp_badge">مؤقت</string>
+    <string name="edit_text_title">تعديل النص</string>
+    <string name="text_size_label">حجم الخط: %1$d</string>
 </resources>

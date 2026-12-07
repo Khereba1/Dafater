@@ -88,4 +88,13 @@
     <string name="zoom_box_prev_line">لأعلى</string>
     <string name="selected_count">%1$d محدد</string>
     <string name="delete_selected_q">متأكد من حذف %1$d دفتر محدد نهائيًا؟</string>
+    <string name="open_in_new_tab">فتح دفتر في تبويب جديد</string>
+    <string name="split_view">تقسيم الشاشة (دفترين)</string>
+    <string name="close_split">إغلاق تقسيم الشاشة</string>
+    <string name="choose_notebook">اختر دفترًا</string>
+    <string name="external_pdf_title">فتح ملف PDF خارجي</string>
+    <string name="external_pdf_msg">تحب تفتح ملف «%1$s» إزاي؟</string>
+    <string name="open_temp_only">عرض فقط (مؤقت)</string>
+    <string name="add_to_library">إضافة إلى دفاتري</string>
+    <string name="temp_badge">مؤقت</string>
 </resources>

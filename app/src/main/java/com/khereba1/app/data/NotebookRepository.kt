@@ -28,6 +28,7 @@ class NotebookRepository(private val context: Context) {
     private val pdfsDir: File get() = File(rootDir, "pdfs").apply { mkdirs() }
     private val strokesDir: File get() = File(rootDir, "strokes").apply { mkdirs() }
     private val thumbsDir: File get() = File(rootDir, "thumbs").apply { mkdirs() }
+    private val tempDir: File get() = File(context.cacheDir, "dafater_temp").apply { mkdirs() }
     private val indexFile: File get() = File(rootDir, "library.json")
 
     suspend fun loadLibrary(): LibraryIndex = withContext(Dispatchers.IO) {
@@ -143,7 +144,66 @@ class NotebookRepository(private val context: Context) {
         nb
     }
 
+    fun queryDisplayName(uri: Uri): String {
+        return queryFileName(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF") ?: "PDF"
+    }
+
+    suspend fun createTempPdfNotebook(uri: Uri): Notebook? = withContext(Dispatchers.IO) {
+        val displayName = queryDisplayName(uri)
+        val nbId = "temp_" + UUID.randomUUID().toString()
+        val destFile = File(tempDir, "$nbId.pdf")
+
+        val copied = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                destFile.outputStream().use { output -> input.copyTo(output) }
+            } != null
+        }.onFailure { AppLog.log("PDF", "Temp copy PDF failed", it) }.getOrDefault(false)
+
+        if (!copied || !destFile.exists() || destFile.length() == 0L) {
+            destFile.delete()
+            return@withContext null
+        }
+
+        val pageCount = runCatching {
+            ParcelFileDescriptor.open(destFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer -> renderer.pageCount }
+            }
+        }.onFailure { AppLog.log("PDF", "Temp PdfRenderer open failed", it) }.getOrDefault(0)
+
+        if (pageCount <= 0) {
+            destFile.delete()
+            return@withContext null
+        }
+
+        val pages = (0 until pageCount).map { idx ->
+            PageMeta(
+                id = "${nbId}_p$idx",
+                type = PageType.PDF,
+                pdfPageIndex = idx,
+                template = PaperTemplate.BLANK
+            )
+        }
+
+        Notebook(
+            id = nbId,
+            title = displayName,
+            coverColorArgb = 0xFF334155L,
+            pdfFileName = destFile.name,
+            pages = pages,
+            lastPageIndex = 0,
+            updatedAt = System.currentTimeMillis(),
+            isTemporary = true
+        )
+    }
+
+    suspend fun cleanupTempNotebook(nb: Notebook) = withContext(Dispatchers.IO) {
+        if (!nb.isTemporary) return@withContext
+        nb.pdfFileName?.let { File(tempDir, it).delete() }
+        nb.pages.forEach { File(strokesDir, "${it.id}.json").delete() }
+    }
+
     suspend fun updateNotebook(updated: Notebook) = withContext(Dispatchers.IO) {
+        if (updated.isTemporary) return@withContext
         val lib = loadLibrary()
         val list = lib.notebooks.toMutableList()
         val idx = list.indexOfFirst { it.id == updated.id }
@@ -190,7 +250,8 @@ class NotebookRepository(private val context: Context) {
 
     fun getPdfFile(nb: Notebook): File? {
         val name = nb.pdfFileName ?: return null
-        val f = File(pdfsDir, name)
+        val dir = if (nb.isTemporary) tempDir else pdfsDir
+        val f = File(dir, name)
         return if (f.exists()) f else null
     }
 

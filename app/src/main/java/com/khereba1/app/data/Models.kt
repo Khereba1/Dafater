@@ -78,7 +78,8 @@ data class Notebook(
     val pdfFileName: String? = null,
     val pages: List<PageMeta>,
     val lastPageIndex: Int = 0,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isTemporary: Boolean = false
 )
 
 @Serializable

@@ -89,4 +89,13 @@
     <string name="zoom_box_prev_line">Up</string>
     <string name="selected_count">%1$d selected</string>
     <string name="delete_selected_q">Delete %1$d selected notebooks permanently?</string>
+    <string name="open_in_new_tab">Open in New Tab</string>
+    <string name="split_view">Split Screen</string>
+    <string name="close_split">Close Split Screen</string>
+    <string name="choose_notebook">Choose Notebook</string>
+    <string name="external_pdf_title">Open PDF File</string>
+    <string name="external_pdf_msg">How would you like to open "%1$s"?</string>
+    <string name="open_temp_only">View Only (Temporary)</string>
+    <string name="add_to_library">Add to My Notebooks</string>
+    <string name="temp_badge">Temp</string>
 </resources>

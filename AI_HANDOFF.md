@@ -4,7 +4,7 @@ Paste this file together with the project zip when asking an AI to change the ap
 The family-wide rules are in STANDARD.md (ask the owner to attach it if missing).
 
 ## What this is
-Dafater (v2.2) is a full-screen, offline-first Android tablet note-taking and PDF annotation app (inspired by Jnotes / Goodnotes).
+Dafater (v2.3) is a full-screen, offline-first Android tablet note-taking and PDF annotation app (inspired by Jnotes / Goodnotes).
 Key features:
 - Supports **Android 8.0+ (`minSdk 26`)**: uses `BlendMode.MULTIPLY` on Android 10+ and `PorterDuffXfermode(MULTIPLY)` on Android 8–9 seamlessly.
 - Ultra-sharp tablet PDF rendering (`2400px` full page + `FILTER_BITMAP_FLAG` + `3000px` Matrix zoom tiles + 4-page LRU prefetch cache).

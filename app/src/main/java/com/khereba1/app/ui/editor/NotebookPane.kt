@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -221,6 +222,7 @@ fun NotebookPane(
 
     Box(
         modifier = modifier
+            .clipToBounds()
             .then(if (isSplitMode) Modifier.border(if (isActivePane) 2.dp else 1.dp, borderColor) else Modifier)
     ) {
         key(notebook.id) {

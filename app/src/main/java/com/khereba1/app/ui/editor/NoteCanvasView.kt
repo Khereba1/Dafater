@@ -453,6 +453,7 @@ class NoteCanvasView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        canvas.clipRect(0, 0, width, height)
         val base = computeBasePageRect()
         if (base.width() <= 1f || base.height() <= 1f) return
 

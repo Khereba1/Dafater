@@ -2,7 +2,6 @@ package com.khereba1.app.ui.editor
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -30,6 +29,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class TwoFingerIntent { UNDECIDED, PAGE_SWIPE, ZOOM_PAN }
+enum class LaserMode { TRAIL, MULTI_STROKE, DOT }
 
 class NoteCanvasView(context: Context) : View(context) {
 
@@ -45,8 +45,10 @@ class NoteCanvasView(context: Context) : View(context) {
     var eraserSizeNorm: Float = 0.025f
     var holdToEraseEnabled: Boolean = true
 
-    // Laser setting
-    var laserDotOnly: Boolean = false
+    // Laser settings (3 modes + custom color)
+    var laserMode: LaserMode = LaserMode.TRAIL
+    var laserColorArgb: Long = 0xFFEF4444L
+    var rtlPageFlip: Boolean = false
 
     var wristGuardHeightPx: Float = 0f
         set(value) {
@@ -102,8 +104,11 @@ class NoteCanvasView(context: Context) : View(context) {
     private var holdStartScreenX = 0f
     private var holdStartScreenY = 0f
     private var holdStartNorm: StrokePoint? = null
+    private fun supportsHoldToErase(): Boolean =
+        currentTool == ToolType.PEN || currentTool == ToolType.HIGHLIGHTER || currentTool == ToolType.SHAPE
+
     private val holdToEraseRunnable = Runnable {
-        if (activePointerId != MotionEvent.INVALID_POINTER_ID && !isGesturing && holdToEraseEnabled && currentTool == ToolType.PEN) {
+        if (activePointerId != MotionEvent.INVALID_POINTER_ID && !isGesturing && holdToEraseEnabled && supportsHoldToErase()) {
             isTempErasing = true
             activePoints.clear()
             activePath.reset()
@@ -128,11 +133,13 @@ class NoteCanvasView(context: Context) : View(context) {
     private var resizeStartDist = 1f
     private var resizeSnapshot: Map<Int, Stroke> = emptyMap()
 
-    // Laser state
+    // Laser state (supports Quick Trail, Multi-Stroke Explain, and Dot Only)
     private val laserPoints = mutableListOf<StrokePoint>()
+    private val laserMultiStrokes = mutableListOf<MutableList<StrokePoint>>()
     private var laserDotPos: StrokePoint? = null
     private val clearLaserRunnable = Runnable {
         laserPoints.clear()
+        laserMultiStrokes.clear()
         laserDotPos = null
         invalidate()
     }
@@ -532,28 +539,58 @@ class NoteCanvasView(context: Context) : View(context) {
             canvas.drawCircle(ep.x * base.width(), ep.y * base.height(), radiusPx, p)
         }
 
-        if (laserDotOnly) {
-            laserDotPos?.let { dp ->
-                val lx = dp.x * base.width()
-                val ly = dp.y * base.height()
-                canvas.drawCircle(lx, ly, 16f / scale, laserGlowPaint)
-                canvas.drawCircle(lx, ly, 7f / scale, laserCorePaint)
-            }
-        } else {
-            if (laserPoints.size > 1) {
-                val lp = Path()
-                lp.moveTo(laserPoints[0].x * base.width(), laserPoints[0].y * base.height())
-                for (i in 1 until laserPoints.size) {
-                    lp.lineTo(laserPoints[i].x * base.width(), laserPoints[i].y * base.height())
+        // Sync laser paints with selected laserColorArgb
+        val lc = laserColorArgb.toInt()
+        laserTrailPaint.color = lc
+        laserCorePaint.color = lc
+        laserGlowPaint.color = Color.argb(95, Color.red(lc), Color.green(lc), Color.blue(lc))
+
+        when (laserMode) {
+            LaserMode.DOT -> {
+                laserDotPos?.let { dp ->
+                    val lx = dp.x * base.width()
+                    val ly = dp.y * base.height()
+                    canvas.drawCircle(lx, ly, 16f / scale, laserGlowPaint)
+                    canvas.drawCircle(lx, ly, 7f / scale, laserCorePaint)
                 }
-                laserTrailPaint.strokeWidth = 7f / scale
-                canvas.drawPath(lp, laserTrailPaint)
             }
-            laserPoints.lastOrNull()?.let { tip ->
-                val lx = tip.x * base.width()
-                val ly = tip.y * base.height()
-                canvas.drawCircle(lx, ly, 12f / scale, laserGlowPaint)
-                canvas.drawCircle(lx, ly, 5f / scale, laserCorePaint)
+            LaserMode.MULTI_STROKE -> {
+                laserTrailPaint.strokeWidth = 7f / scale
+                for (seg in laserMultiStrokes) {
+                    if (seg.size > 1) {
+                        val lp = Path()
+                        lp.moveTo(seg[0].x * base.width(), seg[0].y * base.height())
+                        for (i in 1 until seg.size) {
+                            lp.lineTo(seg[i].x * base.width(), seg[i].y * base.height())
+                        }
+                        canvas.drawPath(lp, laserTrailPaint)
+                    } else if (seg.size == 1) {
+                        canvas.drawCircle(seg[0].x * base.width(), seg[0].y * base.height(), 5f / scale, laserCorePaint)
+                    }
+                }
+                laserMultiStrokes.lastOrNull()?.lastOrNull()?.let { tip ->
+                    val lx = tip.x * base.width()
+                    val ly = tip.y * base.height()
+                    canvas.drawCircle(lx, ly, 12f / scale, laserGlowPaint)
+                    canvas.drawCircle(lx, ly, 5f / scale, laserCorePaint)
+                }
+            }
+            LaserMode.TRAIL -> {
+                if (laserPoints.size > 1) {
+                    val lp = Path()
+                    lp.moveTo(laserPoints[0].x * base.width(), laserPoints[0].y * base.height())
+                    for (i in 1 until laserPoints.size) {
+                        lp.lineTo(laserPoints[i].x * base.width(), laserPoints[i].y * base.height())
+                    }
+                    laserTrailPaint.strokeWidth = 7f / scale
+                    canvas.drawPath(lp, laserTrailPaint)
+                }
+                laserPoints.lastOrNull()?.let { tip ->
+                    val lx = tip.x * base.width()
+                    val ly = tip.y * base.height()
+                    canvas.drawCircle(lx, ly, 12f / scale, laserGlowPaint)
+                    canvas.drawCircle(lx, ly, 5f / scale, laserCorePaint)
+                }
             }
         }
 
@@ -583,10 +620,10 @@ class NoteCanvasView(context: Context) : View(context) {
         activePaint.strokeWidth = max(1.2f, (if (currentTool == ToolType.HIGHLIGHTER) currentWidthPx * 3.8f else currentWidthPx) * strokeScale)
         if (currentTool == ToolType.HIGHLIGHTER) {
             activePaint.alpha = if (isDarkPaper) 95 else 135
-            activePaint.blendMode = if (isDarkPaper) null else BlendMode.MULTIPLY
+            PaperTemplateRenderer.applyMultiplyBlend(activePaint, !isDarkPaper)
         } else {
             activePaint.alpha = 255
-            activePaint.blendMode = null
+            PaperTemplateRenderer.applyMultiplyBlend(activePaint, false)
         }
 
         if (currentTool == ToolType.SHAPE && activePoints.size >= 2) {
@@ -726,7 +763,7 @@ class NoteCanvasView(context: Context) : View(context) {
                     val idx = event.findPointerIndex(activePointerId)
                     if (idx >= 0) {
                         // Cancel hold-to-erase only if user clearly starts writing (> 34px) before 380ms
-                        if (!isTempErasing && currentTool == ToolType.PEN && holdToEraseEnabled) {
+                        if (!isTempErasing && supportsHoldToErase() && holdToEraseEnabled) {
                             val moveDist = hypot((event.getX(idx) - holdStartScreenX).toDouble(), (event.getY(idx) - holdStartScreenY).toDouble())
                             if (moveDist > 34.0) {
                                 removeCallbacks(holdToEraseRunnable)
@@ -783,11 +820,16 @@ class NoteCanvasView(context: Context) : View(context) {
 
                         if (currentTool == ToolType.LASER) {
                             screenToNormalized(event.getX(idx), event.getY(idx))?.let { pt ->
-                                if (laserDotOnly) {
-                                    laserDotPos = pt
-                                } else {
-                                    laserPoints.add(pt)
-                                    if (laserPoints.size > 40) laserPoints.removeAt(0)
+                                when (laserMode) {
+                                    LaserMode.DOT -> laserDotPos = pt
+                                    LaserMode.MULTI_STROKE -> {
+                                        if (laserMultiStrokes.isEmpty()) laserMultiStrokes.add(mutableListOf())
+                                        laserMultiStrokes.last().add(pt)
+                                    }
+                                    LaserMode.TRAIL -> {
+                                        laserPoints.add(pt)
+                                        if (laserPoints.size > 40) laserPoints.removeAt(0)
+                                    }
                                 }
                                 invalidate()
                             }
@@ -873,7 +915,8 @@ class NoteCanvasView(context: Context) : View(context) {
         val isQuickFlick = elapsed < 280L && abs(drag) > 36f
         val isFarDrag = abs(drag) > width * 0.10f
         if (isQuickFlick || isFarDrag) {
-            onPageSwipe?.invoke(if (drag < 0) 1 else -1)
+            val delta = if (drag < 0) 1 else -1
+            onPageSwipe?.invoke(if (rtlPageFlip) -delta else delta)
         }
     }
 
@@ -942,13 +985,23 @@ class NoteCanvasView(context: Context) : View(context) {
 
         if (currentTool == ToolType.LASER) {
             removeCallbacks(clearLaserRunnable)
-            if (laserDotOnly) {
-                laserPoints.clear()
-                laserDotPos = pt
-            } else {
-                laserDotPos = null
-                laserPoints.clear()
-                laserPoints.add(pt)
+            when (laserMode) {
+                LaserMode.DOT -> {
+                    laserPoints.clear()
+                    laserMultiStrokes.clear()
+                    laserDotPos = pt
+                }
+                LaserMode.MULTI_STROKE -> {
+                    laserDotPos = null
+                    laserPoints.clear()
+                    laserMultiStrokes.add(mutableListOf(pt))
+                }
+                LaserMode.TRAIL -> {
+                    laserDotPos = null
+                    laserMultiStrokes.clear()
+                    laserPoints.clear()
+                    laserPoints.add(pt)
+                }
             }
             activePointerId = pid
             invalidate()
@@ -961,7 +1014,7 @@ class NoteCanvasView(context: Context) : View(context) {
         activePath.reset()
         erasedInGesture = false
 
-        if (currentTool == ToolType.PEN && holdToEraseEnabled && toolType != MotionEvent.TOOL_TYPE_ERASER) {
+        if (supportsHoldToErase() && holdToEraseEnabled && toolType != MotionEvent.TOOL_TYPE_ERASER) {
             holdStartScreenX = x
             holdStartScreenY = y
             holdStartNorm = pt
@@ -999,11 +1052,17 @@ class NoteCanvasView(context: Context) : View(context) {
                 invalidate()
             }
             currentTool == ToolType.LASER -> {
-                if (laserDotOnly) {
-                    laserDotPos = null
-                    invalidate()
-                } else {
-                    postDelayed(clearLaserRunnable, 1200)
+                when (laserMode) {
+                    LaserMode.DOT -> {
+                        laserDotPos = null
+                        invalidate()
+                    }
+                    LaserMode.MULTI_STROKE -> {
+                        postDelayed(clearLaserRunnable, 2000)
+                    }
+                    LaserMode.TRAIL -> {
+                        postDelayed(clearLaserRunnable, 1100)
+                    }
                 }
             }
             currentTool == ToolType.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER -> {
@@ -1024,7 +1083,8 @@ class NoteCanvasView(context: Context) : View(context) {
             val elapsed = (System.currentTimeMillis() - swipeStartTime).coerceAtLeast(1L)
             val isQuickFlick = elapsed < 280L && abs(pageSwipeDragX) > 36f
             val isFarDrag = abs(pageSwipeDragX) > width * 0.10f
-            val dir = if (pageSwipeDragX < 0) 1 else -1
+            val rawDir = if (pageSwipeDragX < 0) 1 else -1
+            val dir = if (rtlPageFlip) -rawDir else rawDir
             pageSwipeDragX = 0f
             invalidate()
             if (isQuickFlick || isFarDrag) {
@@ -1134,11 +1194,44 @@ class NoteCanvasView(context: Context) : View(context) {
                     updatedList.add(st)
                     continue
                 }
-                if (st.tool == ToolType.SHAPE) {
-                    val hit = st.points.any { p -> hypot((p.x - pt.x).toDouble(), (p.y - pt.y).toDouble()) < threshold }
-                    if (hit) changed = true else updatedList.add(st)
-                    continue
+                // Convert 2-point geometric shapes to dense polylines on demand so Partial Eraser erases ONLY the touched spot!
+                val candidateStrokes: List<Stroke> = if (st.tool == ToolType.SHAPE && st.shapeKind != null && st.points.size == 2) {
+                    PaperTemplateRenderer.sampleShapeToPolylines(st.shapeKind, st.points[0], st.points[1]).map { poly ->
+                        st.copy(tool = ToolType.PEN, shapeKind = null, points = poly)
+                    }
+                } else {
+                    listOf(st)
                 }
+
+                var anySubModified = false
+                val subResults = mutableListOf<Stroke>()
+                for (sub in candidateStrokes) {
+                    var subModified = false
+                    val seg = mutableListOf<StrokePoint>()
+                    for (p in sub.points) {
+                        val dist = hypot((p.x - pt.x).toDouble(), (p.y - pt.y).toDouble())
+                        if (dist < threshold) {
+                            subModified = true
+                            if (seg.size >= 2) subResults.add(sub.copy(points = seg.toList()))
+                            seg.clear()
+                        } else {
+                            seg.add(p)
+                        }
+                    }
+                    if (subModified) {
+                        anySubModified = true
+                        if (seg.size >= 2) subResults.add(sub.copy(points = seg.toList()))
+                    } else {
+                        subResults.add(sub)
+                    }
+                }
+                if (anySubModified) {
+                    changed = true
+                    updatedList.addAll(subResults)
+                } else {
+                    updatedList.add(st)
+                }
+                continue
 
                 var strokeModified = false
                 val currentSeg = mutableListOf<StrokePoint>()

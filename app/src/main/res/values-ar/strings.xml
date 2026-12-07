@@ -46,6 +46,9 @@
     <string name="lang_system">النظام</string>
     <string name="lang_arabic">العربية</string>
     <string name="lang_english">English</string>
+    <string name="swipe_direction">اتجاه تقليب الصفحات</string>
+    <string name="swipe_ltr">إنجليزي (يسار ← يمين)</string>
+    <string name="swipe_rtl">عربي (يمين ← يسار)</string>
     <string name="error_log">سجل الأخطاء</string>
     <string name="clear_log">مسح السجل</string>
     <string name="log_empty">السجل فاضي.</string>
@@ -59,8 +62,9 @@
     <string name="eraser_stroke">مسح الخط كامل</string>
     <string name="eraser_partial">مسح موضع اللمس فقط</string>
     <string name="eraser_hl_only">مسح التظليل فقط</string>
-    <string name="eraser_hold_pen">ضغطة مطولة للمسح بالقلم</string>
-    <string name="laser_trail">شعاع متتبع</string>
+    <string name="eraser_hold_pen">ضغطة مطولة للمسح</string>
+    <string name="laser_trail">شعاع سريع</string>
+    <string name="laser_multi">ليزر الشرح (تراكمي)</string>
     <string name="laser_dot">نقطة ليزر فقط</string>
     <string name="shape_line">خط</string>
     <string name="shape_arrow">سهم</string>

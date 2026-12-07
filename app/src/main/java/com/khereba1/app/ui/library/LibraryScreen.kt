@@ -25,7 +25,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import com.khereba1.app.AppLog
+import com.khereba1.app.PREFS
 import com.khereba1.app.R
 import com.khereba1.app.data.Folder
 import com.khereba1.app.data.Notebook
@@ -525,6 +528,9 @@ private fun SettingsDialog(
 ) {
     var showLog by remember { mutableStateOf(false) }
     var logText by remember { mutableStateOf(AppLog.read()) }
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    var rtlFlip by remember { mutableStateOf(prefs.getBoolean("rtl_page_flip", false)) }
 
     val langs = listOf(
         "system" to R.string.lang_system,
@@ -574,6 +580,47 @@ private fun SettingsDialog(
                                 Text(
                                     text = stringResource(res),
                                     style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.swipe_direction),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    listOf(false to R.string.swipe_ltr, true to R.string.swipe_rtl).forEach { (isRtl, res) ->
+                        val selected = rtlFlip == isRtl
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    rtlFlip = isRtl
+                                    prefs.edit().putBoolean("rtl_page_flip", isRtl).apply()
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Text(
+                                    text = stringResource(res),
+                                    style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis

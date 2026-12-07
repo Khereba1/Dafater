@@ -61,11 +61,22 @@ private val PenColors = listOf(
 )
 
 private val HighlightColors = listOf(
-    0xFFFACC15L,
-    0xFF4ADE80L,
-    0xFF38BDF8L,
-    0xFFF472B6L,
-    0xFFFB923CL
+    0xFFFACC15L, // Yellow
+    0xFF4ADE80L, // Mint Green
+    0xFF38BDF8L, // Sky Blue
+    0xFFF472B6L, // Rose Pink
+    0xFFFB923CL, // Orange
+    0xFFC084FCL, // Soft Lavender
+    0xFFF87171L, // Soft Coral
+    0xFF94A3B8L  // Cool Gray
+)
+
+private val LaserColors = listOf(
+    0xFFEF4444L, // Laser Red
+    0xFF3B82F6L, // Electric Blue
+    0xFF22C55EL, // Bright Green
+    0xFFEAB308L, // Gold Yellow
+    0xFFA855F7L  // Neon Violet
 )
 
 @Composable
@@ -97,7 +108,9 @@ fun EditorScreen(
     var eraserHlOnly by remember { mutableStateOf(false) }
     var eraserSizeNorm by remember { mutableFloatStateOf(0.025f) }
     var holdToEraseEnabled by remember { mutableStateOf(prefs.getBoolean("hold_to_erase", true)) }
-    var laserDotOnly by remember { mutableStateOf(false) }
+    var laserMode by remember { mutableStateOf(LaserMode.TRAIL) }
+    var laserColor by remember { mutableLongStateOf(LaserColors.first()) }
+    var rtlPageFlip by remember { mutableStateOf(prefs.getBoolean("rtl_page_flip", false)) }
 
     var dockPosition by remember {
         val saved = prefs.getString("dock_pos", DockPosition.RIGHT.name) ?: DockPosition.RIGHT.name
@@ -215,7 +228,9 @@ fun EditorScreen(
                 view.eraserHighlighterOnly = eraserHlOnly
                 view.eraserSizeNorm = eraserSizeNorm
                 view.holdToEraseEnabled = holdToEraseEnabled
-                view.laserDotOnly = laserDotOnly
+                view.laserMode = laserMode
+                view.laserColorArgb = laserColor
+                view.rtlPageFlip = rtlPageFlip
                 view.pdfDarkMode = pdfDarkMode
                 view.wristGuardHeightPx = wristGuardPx
                 view.onZoomChanged = { z -> zoomScale = z }
@@ -432,6 +447,20 @@ fun EditorScreen(
                                 onClick = { showMoreMenu = false; showDockDialog = true }
                             )
                             DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(R.string.swipe_direction) + ": " +
+                                            stringResource(if (rtlPageFlip) R.string.swipe_rtl else R.string.swipe_ltr)
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null) },
+                                onClick = {
+                                    rtlPageFlip = !rtlPageFlip
+                                    prefs.edit().putBoolean("rtl_page_flip", rtlPageFlip).apply()
+                                    showMoreMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.add_page)) },
                                 leadingIcon = { Icon(Icons.Rounded.NoteAdd, contentDescription = null) },
                                 onClick = { showMoreMenu = false; showAddPageDialog = true }
@@ -566,17 +595,44 @@ fun EditorScreen(
                                 }
                                 ToolType.LASER -> {
                                     FilterChip(
-                                        selected = !laserDotOnly,
-                                        onClick = { laserDotOnly = false },
+                                        selected = laserMode == LaserMode.TRAIL,
+                                        onClick = { laserMode = LaserMode.TRAIL },
                                         label = { Text(stringResource(R.string.laser_trail)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     FilterChip(
-                                        selected = laserDotOnly,
-                                        onClick = { laserDotOnly = true },
+                                        selected = laserMode == LaserMode.MULTI_STROKE,
+                                        onClick = { laserMode = LaserMode.MULTI_STROKE },
+                                        label = { Text(stringResource(R.string.laser_multi)) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    FilterChip(
+                                        selected = laserMode == LaserMode.DOT,
+                                        onClick = { laserMode = LaserMode.DOT },
                                         label = { Text(stringResource(R.string.laser_dot)) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    HorizontalDivider(color = hudBorder)
+                                    Row(
+                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        LaserColors.forEach { c ->
+                                            val sel = laserColor == c
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(if (sel) 26.dp else 22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(c))
+                                                    .border(
+                                                        width = if (sel) 2.5.dp else 1.dp,
+                                                        color = if (sel) Color.White else Color.Gray.copy(alpha = 0.5f),
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable { laserColor = c }
+                                            )
+                                        }
+                                    }
                                 }
                                 else -> {
                                     if (tool == ToolType.SHAPE) {
@@ -629,13 +685,16 @@ fun EditorScreen(
             }
 
             val dockItemsContent: @Composable () -> Unit = {
-                // Drag handle (or Lock indicator if locked!)
-                Icon(
-                    imageVector = if (dockLocked) Icons.Rounded.Lock else Icons.Rounded.DragHandle,
-                    contentDescription = null,
-                    tint = if (dockLocked) Color(0xFF14B8A6) else hudMuted,
+                // Sleek balanced 32dp capsule handle for both DragHandle and Lock states
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (dockLocked) Color(0xFF115E59).copy(alpha = 0.65f)
+                            else Color(0xFF1E293B).copy(alpha = 0.75f)
+                        )
                         .clickable { showDockDialog = true }
                         .pointerInput(dockLocked) {
                             if (!dockLocked) {
@@ -646,7 +705,14 @@ fun EditorScreen(
                                 }
                             }
                         }
-                )
+                ) {
+                    Icon(
+                        imageVector = if (dockLocked) Icons.Rounded.Lock else Icons.Rounded.DragHandle,
+                        contentDescription = null,
+                        tint = if (dockLocked) Color(0xFF5EEAD4) else hudFg.copy(alpha = 0.75f),
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
 
                 DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit, hudFg) {
                     if (tool == ToolType.PEN) showStyleTray = !showStyleTray else { tool = ToolType.PEN; showStyleTray = false }

@@ -5,14 +5,20 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.os.Build
 import com.khereba1.app.data.PaperTemplate
 import com.khereba1.app.data.ShapeKind
 import com.khereba1.app.data.Stroke
+import com.khereba1.app.data.StrokePoint
 import com.khereba1.app.data.TextAnnotation
 import com.khereba1.app.data.ToolType
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -21,6 +27,80 @@ object PaperTemplateRenderer {
 
     const val LOGICAL_WIDTH = 1200f
     const val A4_RATIO = 1.4142f
+
+    private val legacyMultiplyXfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+
+    fun applyMultiplyBlend(paint: Paint, enable: Boolean) {
+        if (!enable) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                paint.blendMode = null
+            } else {
+                paint.xfermode = null
+            }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            paint.blendMode = BlendMode.MULTIPLY
+        } else {
+            paint.xfermode = legacyMultiplyXfermode
+        }
+    }
+
+    /**
+     * Converts a geometric shape into dense normalized polylines so Touch-Spot Partial Eraser
+     * can erase ONLY the exact touched section of any line, arrow, rectangle, or circle!
+     */
+    fun sampleShapeToPolylines(kind: ShapeKind, p1: StrokePoint, p2: StrokePoint): List<List<StrokePoint>> {
+        fun sampleSegment(ax: Float, ay: Float, bx: Float, by: Float): List<StrokePoint> {
+            val d = hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat()
+            val steps = (d / 0.008f).toInt().coerceIn(8, 80)
+            return (0..steps).map { i ->
+                val t = i.toFloat() / steps
+                StrokePoint((ax + (bx - ax) * t).coerceIn(0f, 1f), (ay + (by - ay) * t).coerceIn(0f, 1f))
+            }
+        }
+
+        return when (kind) {
+            ShapeKind.LINE -> listOf(sampleSegment(p1.x, p1.y, p2.x, p2.y))
+            ShapeKind.ARROW -> {
+                val shaft = sampleSegment(p1.x, p1.y, p2.x, p2.y)
+                val angle = atan2((p2.y - p1.y).toDouble(), (p2.x - p1.x).toDouble())
+                val headLen = 0.032f
+                val a1 = angle - Math.toRadians(28.0)
+                val a2 = angle + Math.toRadians(28.0)
+                val w1 = sampleSegment(p2.x, p2.y, (p2.x - headLen * cos(a1)).toFloat(), (p2.y - headLen * sin(a1)).toFloat())
+                val w2 = sampleSegment(p2.x, p2.y, (p2.x - headLen * cos(a2)).toFloat(), (p2.y - headLen * sin(a2)).toFloat())
+                listOf(shaft, w1, w2)
+            }
+            ShapeKind.RECT -> {
+                val l = min(p1.x, p2.x); val r = max(p1.x, p2.x)
+                val t = min(p1.y, p2.y); val b = max(p1.y, p2.y)
+                val pts = mutableListOf<StrokePoint>()
+                pts.addAll(sampleSegment(l, t, r, t))
+                pts.addAll(sampleSegment(r, t, r, b).drop(1))
+                pts.addAll(sampleSegment(r, b, l, b).drop(1))
+                pts.addAll(sampleSegment(l, b, l, t).drop(1))
+                listOf(pts)
+            }
+            ShapeKind.OVAL -> {
+                val cx = (p1.x + p2.x) * 0.5f
+                val cy = (p1.y + p2.y) * 0.5f
+                val rx = absFloat(p2.x - p1.x) * 0.5f
+                val ry = absFloat(p2.y - p1.y) * 0.5f
+                val steps = 72
+                val pts = (0..steps).map { i ->
+                    val theta = (2.0 * PI * i) / steps
+                    StrokePoint(
+                        (cx + rx * cos(theta)).toFloat().coerceIn(0f, 1f),
+                        (cy + ry * sin(theta)).toFloat().coerceIn(0f, 1f)
+                    )
+                }
+                listOf(pts)
+            }
+        }
+    }
+
+    private fun absFloat(v: Float): Float = if (v < 0f) -v else v
 
     fun drawTemplate(canvas: Canvas, width: Int, height: Int, template: PaperTemplate) {
         val w = width.toFloat()
@@ -101,10 +181,6 @@ object PaperTemplateRenderer {
         }
     }
 
-    /**
-     * Draws a stroke. For HIGHLIGHTER on normal light paper/PDF, uses BlendMode.MULTIPLY
-     * so black PDF text and dark ink stay 100% crisp on top (never washed out).
-     */
     fun drawStroke(
         canvas: Canvas,
         stroke: Stroke,
@@ -127,12 +203,12 @@ object PaperTemplateRenderer {
                     alpha = 95
                 } else {
                     alpha = 135
-                    blendMode = BlendMode.MULTIPLY
+                    applyMultiplyBlend(this, true)
                 }
             }
         }
 
-        if (stroke.tool == ToolType.SHAPE && stroke.shapeKind != null && pts.size >= 2) {
+        if (stroke.tool == ToolType.SHAPE && stroke.shapeKind != null && pts.size == 2) {
             val x1 = pts.first().x * pageW
             val y1 = pts.first().y * pageH
             val x2 = pts.last().x * pageW

@@ -47,6 +47,9 @@
     <string name="lang_system">System</string>
     <string name="lang_arabic">العربية</string>
     <string name="lang_english">English</string>
+    <string name="swipe_direction">Page Flip Direction</string>
+    <string name="swipe_ltr">English (LTR)</string>
+    <string name="swipe_rtl">Arabic (RTL)</string>
     <string name="error_log">Error log</string>
     <string name="clear_log">Clear log</string>
     <string name="log_empty">The log is empty.</string>
@@ -60,8 +63,9 @@
     <string name="eraser_stroke">Whole Stroke</string>
     <string name="eraser_partial">Touch Spot Only</string>
     <string name="eraser_hl_only">Highlighter Only</string>
-    <string name="eraser_hold_pen">Hold Pen to Erase</string>
-    <string name="laser_trail">Laser Trail</string>
+    <string name="eraser_hold_pen">Hold to Erase (Pen/HL/Shapes)</string>
+    <string name="laser_trail">Quick Trail</string>
+    <string name="laser_multi">Explain (Multi-Stroke)</string>
     <string name="laser_dot">Laser Dot Only</string>
     <string name="shape_line">Line</string>
     <string name="shape_arrow">Arrow</string>

@@ -685,16 +685,11 @@ fun EditorScreen(
             }
 
             val dockItemsContent: @Composable () -> Unit = {
-                // Sleek balanced 32dp capsule handle for both DragHandle and Lock states
+                // Clean minimal handle/lock icon with comfortable 30dp breathing room (no background circle)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (dockLocked) Color(0xFF115E59).copy(alpha = 0.65f)
-                            else Color(0xFF1E293B).copy(alpha = 0.75f)
-                        )
+                        .size(30.dp)
                         .clickable { showDockDialog = true }
                         .pointerInput(dockLocked) {
                             if (!dockLocked) {
@@ -709,8 +704,8 @@ fun EditorScreen(
                     Icon(
                         imageVector = if (dockLocked) Icons.Rounded.Lock else Icons.Rounded.DragHandle,
                         contentDescription = null,
-                        tint = if (dockLocked) Color(0xFF5EEAD4) else hudFg.copy(alpha = 0.75f),
-                        modifier = Modifier.size(17.dp)
+                        tint = if (dockLocked) Color(0xFF14B8A6) else hudMuted,
+                        modifier = Modifier.size(if (dockLocked) 19.dp else 22.dp)
                     )
                 }
 
@@ -750,15 +745,25 @@ fun EditorScreen(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .padding(4.dp)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(Color(activeColor))
-                        .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
-                        .clickable { showStyleTray = !showStyleTray }
-                )
+                val indicatorColor: Long? = when (tool) {
+                    ToolType.PEN, ToolType.SHAPE, ToolType.TEXT -> penColor
+                    ToolType.HIGHLIGHTER -> hlColor
+                    ToolType.LASER -> laserColor
+                    ToolType.ERASER, ToolType.LASSO -> null
+                }
+                if (indicatorColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color(indicatorColor))
+                            .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
+                            .clickable {
+                                if (tool != ToolType.TEXT) showStyleTray = !showStyleTray
+                            }
+                    )
+                }
 
                 IconButton(
                     onClick = {

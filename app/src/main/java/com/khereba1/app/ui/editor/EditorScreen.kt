@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -79,6 +81,7 @@ private val LaserColors = listOf(
     0xFFA855F7L
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EditorScreen(
     openTabs: List<Notebook>,
@@ -139,6 +142,7 @@ fun EditorScreen(
     val maxWristGuardDp = (config.screenHeightDp * 0.85f).coerceAtLeast(360f)
 
     var pdfDarkMode by remember { mutableStateOf(false) }
+    var zoomLocked by remember { mutableStateOf(false) }
 
     var uiVisible by remember { mutableStateOf(true) }
     var showStyleTray by remember { mutableStateOf(false) }
@@ -181,6 +185,7 @@ fun EditorScreen(
         laserMode = laserMode,
         laserColor = laserColor,
         rtlPageFlip = rtlPageFlip,
+        zoomLocked = zoomLocked,
         pdfDarkMode = pdfDarkMode,
         wristGuardPx = wristGuardPx
     )
@@ -465,20 +470,46 @@ fun EditorScreen(
                             )
                         }
 
-                        if (activeController.zoomScale > 1.04f || activeController.zoomScale < 0.96f) {
+                        if (activeController.zoomScale > 1.04f || activeController.zoomScale < 0.96f || zoomLocked) {
+                            val pct = (activeController.zoomScale * 100).roundToInt()
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = activeChipBg,
-                                contentColor = activeChipFg,
+                                color = if (zoomLocked) Color(0xFF14B8A6) else activeChipBg,
+                                contentColor = if (zoomLocked) Color(0xFF042F2E) else activeChipFg,
                                 modifier = Modifier
                                     .padding(end = 6.dp)
-                                    .clickable { activeController.onResetZoom() }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .combinedClickable(
+                                        onClick = {
+                                            zoomLocked = false
+                                            activeController.onResetZoom()
+                                        },
+                                        onLongClick = {
+                                            zoomLocked = !zoomLocked
+                                            val msg = if (zoomLocked) context.getString(R.string.zoom_locked_msg, pct)
+                                            else context.getString(R.string.zoom_unlocked_msg)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
                             ) {
-                                Text(
-                                    text = "${(activeController.zoomScale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelMedium,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                                ) {
+                                    if (zoomLocked) {
+                                        Icon(
+                                            Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "$pct%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (zoomLocked) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                }
                             }
                         }
 

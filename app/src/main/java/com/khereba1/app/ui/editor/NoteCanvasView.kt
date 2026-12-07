@@ -49,6 +49,7 @@ class NoteCanvasView(context: Context) : View(context) {
     var laserMode: LaserMode = LaserMode.TRAIL
     var laserColorArgb: Long = 0xFFEF4444L
     var rtlPageFlip: Boolean = false
+    var zoomLocked: Boolean = false
 
     var wristGuardHeightPx: Float = 0f
         set(value) {
@@ -147,9 +148,11 @@ class NoteCanvasView(context: Context) : View(context) {
         invalidate()
     }
 
-    // Pan / Pinch / Intent-Locked Swipe state
+    // Pan / Pinch / Intent-Locked Swipe + Edge Overscroll state
     private var isGesturing = false
     private var twoFingerIntent = TwoFingerIntent.UNDECIDED
+    private var pinchUnlocked = false
+    private var edgeOverscrollX = 0f
     private var initialPinchSpan = 0f
     private var lastFocusX = 0f
     private var lastFocusY = 0f
@@ -267,6 +270,11 @@ class NoteCanvasView(context: Context) : View(context) {
             offsetX = 0f
             offsetY = 0f
             onZoomChanged?.invoke(1f)
+        } else {
+            // Preserve locked zoom across pages, re-centered cleanly & trigger sharp tile render
+            offsetX = 0f
+            offsetY = 0f
+            if (scale > 1.15f) scheduleSharpTile()
         }
         invalidate()
     }
@@ -788,6 +796,8 @@ class NoteCanvasView(context: Context) : View(context) {
                     resizingSelection = false
                     lassoPolygon.clear()
                     isGesturing = true
+                    pinchUnlocked = false
+                    edgeOverscrollX = 0f
                     twoFingerIntent = if (scale > 1.06f) TwoFingerIntent.ZOOM_PAN else TwoFingerIntent.UNDECIDED
                     updateGestureFocus(event, valid)
                     initialPinchSpan = lastSpan
@@ -998,6 +1008,8 @@ class NoteCanvasView(context: Context) : View(context) {
 
         if (!shouldDraw) {
             isGesturing = true
+            pinchUnlocked = false
+            edgeOverscrollX = 0f
             twoFingerIntent = if (scale > 1.06f) TwoFingerIntent.ZOOM_PAN else TwoFingerIntent.PAGE_SWIPE
             lastFocusX = x
             lastFocusY = y
@@ -1160,6 +1172,10 @@ class NoteCanvasView(context: Context) : View(context) {
         isGesturing = false
         val intent = twoFingerIntent
         twoFingerIntent = TwoFingerIntent.UNDECIDED
+        pinchUnlocked = false
+        val overscroll = edgeOverscrollX
+        edgeOverscrollX = 0f
+
         if (intent == TwoFingerIntent.PAGE_SWIPE && abs(pageSwipeDragX) > 16f) {
             val elapsed = (System.currentTimeMillis() - swipeStartTime).coerceAtLeast(1L)
             val isQuickFlick = elapsed < 280L && abs(pageSwipeDragX) > 36f
@@ -1171,6 +1187,13 @@ class NoteCanvasView(context: Context) : View(context) {
             if (isQuickFlick || isFarDrag) {
                 onPageSwipe?.invoke(dir)
             }
+        } else if (intent == TwoFingerIntent.ZOOM_PAN && abs(overscroll) > width * 0.13f) {
+            // Smooth edge-overscroll page flip even while zoomed in!
+            val rawDir = if (overscroll < 0) 1 else -1
+            val dir = if (rtlPageFlip) -rawDir else rawDir
+            pageSwipeDragX = 0f
+            invalidate()
+            onPageSwipe?.invoke(dir)
         } else {
             pageSwipeDragX = 0f
             invalidate()
@@ -1394,14 +1417,15 @@ class NoteCanvasView(context: Context) : View(context) {
         lastFocusX = focusX
         lastFocusY = focusY
 
-        // Intent lock for 2-finger gestures at 1x zoom: prevents accidental zoom while swiping pages!
+        // Intent lock for 2-finger gestures at 1x zoom
         if (twoFingerIntent == TwoFingerIntent.UNDECIDED && valid.size >= 2) {
             val totalDx = abs(focusX - swipeStartX)
             val totalDy = abs(focusY - swipeStartY)
             val spanDelta = abs(currentSpan - initialPinchSpan)
-            if (spanDelta > 48f) {
+            if (!zoomLocked && spanDelta > 44f) {
                 twoFingerIntent = TwoFingerIntent.ZOOM_PAN
-            } else if (totalDx > 30f && totalDx > totalDy * 1.2f && spanDelta < 42f) {
+                pinchUnlocked = true
+            } else if (totalDx > 28f && totalDx > totalDy * 1.15f && (zoomLocked || spanDelta < 40f)) {
                 twoFingerIntent = TwoFingerIntent.PAGE_SWIPE
             }
         }
@@ -1414,26 +1438,46 @@ class NoteCanvasView(context: Context) : View(context) {
         }
 
         if (twoFingerIntent == TwoFingerIntent.ZOOM_PAN) {
-            if (valid.size >= 2 && lastSpan > 20f && currentSpan > 20f) {
-                val factor = currentSpan / lastSpan
-                val newScale = (scale * factor).coerceIn(0.6f, 6.0f)
-                if (newScale != scale) {
-                    scale = newScale
-                    onZoomChanged?.invoke(scale)
+            // Pinch Deadzone: while panning with 2 fingers, zoom stays rock-solid until fingers deliberately pinch > 36px (and zoom isn't locked)!
+            if (!zoomLocked && valid.size >= 2 && lastSpan > 20f && currentSpan > 20f) {
+                if (!pinchUnlocked && abs(currentSpan - initialPinchSpan) > 36f) {
+                    pinchUnlocked = true
+                }
+                if (pinchUnlocked) {
+                    val factor = currentSpan / lastSpan
+                    val newScale = (scale * factor).coerceIn(0.6f, 6.0f)
+                    if (newScale != scale) {
+                        scale = newScale
+                        onZoomChanged?.invoke(scale)
+                    }
                 }
             }
             lastSpan = currentSpan
             if (scale > 1.03f) {
-                pageSwipeDragX = 0f
-                offsetX += dx
-                offsetY += dy
-                val maxPanX = width * (scale - 0.4f)
-                val maxPanY = height * (scale - 0.4f)
-                offsetX = offsetX.coerceIn(-maxPanX, maxPanX)
-                offsetY = offsetY.coerceIn(-maxPanY, maxPanY)
+                val base = computeBasePageRect()
+                val maxPanX = max(0f, (base.width() * scale - width) * 0.5f + 24f)
+                val maxPanY = max(0f, (base.height() * scale - height) * 0.5f + 24f)
+
+                val nextX = offsetX + dx
+                if (!pinchUnlocked && nextX < -maxPanX && dx < 0f && abs(dx) > abs(dy) * 1.1f) {
+                    offsetX = -maxPanX
+                    edgeOverscrollX += dx
+                    pageSwipeDragX = (edgeOverscrollX * 0.45f).coerceIn(-width * 0.28f, 0f)
+                } else if (!pinchUnlocked && nextX > maxPanX && dx > 0f && abs(dx) > abs(dy) * 1.1f) {
+                    offsetX = maxPanX
+                    edgeOverscrollX += dx
+                    pageSwipeDragX = (edgeOverscrollX * 0.45f).coerceIn(0f, width * 0.28f)
+                } else {
+                    edgeOverscrollX = 0f
+                    pageSwipeDragX = 0f
+                    offsetX = nextX.coerceIn(-maxPanX, maxPanX)
+                }
+                offsetY = (offsetY + dy).coerceIn(-maxPanY, maxPanY)
             } else {
                 offsetX = 0f
                 offsetY = 0f
+                edgeOverscrollX = 0f
+                pageSwipeDragX = 0f
             }
             invalidate()
         } else {

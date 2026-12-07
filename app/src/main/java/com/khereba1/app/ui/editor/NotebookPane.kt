@@ -42,6 +42,7 @@ data class SharedToolSettings(
     val laserMode: LaserMode,
     val laserColor: Long,
     val rtlPageFlip: Boolean,
+    val zoomLocked: Boolean,
     val pdfDarkMode: Boolean,
     val wristGuardPx: Float
 )
@@ -202,7 +203,7 @@ fun NotebookPane(
             paperTemplate = page.template,
             pdfBmp = bmp,
             initialData = loaded,
-            resetViewport = true
+            resetViewport = !settings.zoomLocked
         )
         val updated = notebook.copy(lastPageIndex = pageIdx)
         notebook = updated
@@ -251,6 +252,7 @@ fun NotebookPane(
                     view.laserMode = settings.laserMode
                     view.laserColorArgb = settings.laserColor
                     view.rtlPageFlip = settings.rtlPageFlip
+                    view.zoomLocked = settings.zoomLocked
                     view.pdfDarkMode = settings.pdfDarkMode
                     view.wristGuardHeightPx = if (isActivePane || !isSplitMode) settings.wristGuardPx else 0f
                     view.onZoomChanged = { z -> controller.zoomScale = z }

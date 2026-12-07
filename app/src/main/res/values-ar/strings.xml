@@ -100,4 +100,6 @@
     <string name="temp_badge">مؤقت</string>
     <string name="edit_text_title">تعديل النص</string>
     <string name="text_size_label">حجم الخط: %1$d</string>
+    <string name="zoom_locked_msg">تم تثبيت الزوم على %1$d%%</string>
+    <string name="zoom_unlocked_msg">تم فك تثبيت الزوم</string>
 </resources>

@@ -1,7 +1,11 @@
 package com.khereba1.app.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import kotlin.math.roundToInt
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
@@ -23,6 +27,7 @@ class NotebookRepository(private val context: Context) {
     private val rootDir: File get() = File(context.filesDir, "dafater_data").apply { mkdirs() }
     private val pdfsDir: File get() = File(rootDir, "pdfs").apply { mkdirs() }
     private val strokesDir: File get() = File(rootDir, "strokes").apply { mkdirs() }
+    private val thumbsDir: File get() = File(rootDir, "thumbs").apply { mkdirs() }
     private val indexFile: File get() = File(rootDir, "library.json")
 
     suspend fun loadLibrary(): LibraryIndex = withContext(Dispatchers.IO) {
@@ -151,7 +156,36 @@ class NotebookRepository(private val context: Context) {
         val lib = loadLibrary()
         saveIndexSync(lib.copy(notebooks = lib.notebooks.filterNot { it.id == nb.id }))
         nb.pdfFileName?.let { File(pdfsDir, it).delete() }
+        File(thumbsDir, "${nb.id}.jpg").delete()
         nb.pages.forEach { File(strokesDir, "${it.id}.json").delete() }
+    }
+
+    suspend fun loadOrCreatePdfCover(nb: Notebook): Bitmap? = withContext(Dispatchers.IO) {
+        if (nb.pdfFileName == null) return@withContext null
+        val thumbFile = File(thumbsDir, "${nb.id}.jpg")
+        if (thumbFile.exists() && thumbFile.length() > 0L) {
+            return@withContext runCatching { BitmapFactory.decodeFile(thumbFile.absolutePath) }.getOrNull()
+        }
+        val pdfFile = getPdfFile(nb) ?: return@withContext null
+        runCatching {
+            ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    if (renderer.pageCount <= 0) return@runCatching null
+                    renderer.openPage(0).use { page ->
+                        val targetW = 360
+                        val aspect = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.4142f
+                        val targetH = (targetW * aspect).roundToInt().coerceIn(240, 640)
+                        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        thumbFile.outputStream().use { out ->
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        }
+                        bmp
+                    }
+                }
+            }
+        }.onFailure { AppLog.log("THUMB", "Failed to render PDF cover for ${nb.id}", it) }.getOrNull()
     }
 
     fun getPdfFile(nb: Notebook): File? {

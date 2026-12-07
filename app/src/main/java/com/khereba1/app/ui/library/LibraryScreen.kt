@@ -1,5 +1,7 @@
 package com.khereba1.app.ui.library
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +22,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +58,7 @@ fun LibraryScreen(
     currentLang: String,
     onToggleTheme: () -> Unit,
     onSelectLanguage: (String) -> Unit,
+    onLoadPdfCover: suspend (Notebook) -> Bitmap?,
     onOpenNotebook: (Notebook) -> Unit,
     onCreateNotebook: (title: String, template: PaperTemplate, coverColor: Long, folderId: String?) -> Unit,
     onImportPdf: (folderId: String?) -> Unit,
@@ -256,6 +263,7 @@ fun LibraryScreen(
                     items(filtered, key = { it.id }) { nb ->
                         NotebookBookCard(
                             notebook = nb,
+                            onLoadPdfCover = onLoadPdfCover,
                             onClick = { onOpenNotebook(nb) },
                             onRename = { pendingRename = nb },
                             onMove = { pendingMove = nb },
@@ -395,6 +403,7 @@ fun LibraryScreen(
 @Composable
 private fun NotebookBookCard(
     notebook: Notebook,
+    onLoadPdfCover: suspend (Notebook) -> Bitmap?,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
@@ -403,6 +412,11 @@ private fun NotebookBookCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val dateStr = remember(notebook.updatedAt) {
         SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(notebook.updatedAt))
+    }
+    val pdfCover by produceState<ImageBitmap?>(initialValue = null, key1 = notebook.id, key2 = notebook.pdfFileName) {
+        if (notebook.pdfFileName != null) {
+            value = onLoadPdfCover(notebook)?.asImageBitmap()
+        }
     }
 
     Column(
@@ -422,13 +436,35 @@ private fun NotebookBookCard(
                     RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp)
                 )
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(8.dp)
-                    .background(Color.Black.copy(alpha = 0.24f))
-                    .align(Alignment.CenterStart)
-            )
+            val coverBmp = pdfCover
+            if (coverBmp != null) {
+                Image(
+                    bitmap = coverBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Clean bottom gradient scrim so white title stays crisp on any white PDF cover
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.46f)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))
+                            )
+                        )
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(8.dp)
+                        .background(Color.Black.copy(alpha = 0.24f))
+                        .align(Alignment.CenterStart)
+                )
+            }
 
             Surface(
                 color = Color.Black.copy(alpha = 0.34f),
@@ -453,7 +489,10 @@ private fun NotebookBookCard(
             ) {
                 IconButton(
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(if (coverBmp != null) Color.Black.copy(alpha = 0.42f) else Color.Transparent)
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,

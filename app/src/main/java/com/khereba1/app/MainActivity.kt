@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
                             getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("lang", lang).apply()
                             recreate()
                         },
+                        onLoadPdfCover = { repo.loadOrCreatePdfCover(it) },
                         onOpenNotebook = { activeNotebook = it },
                         onCreateNotebook = { title, tpl, color, fId ->
                             scope.launch {

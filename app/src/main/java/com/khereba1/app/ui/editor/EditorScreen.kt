@@ -41,7 +41,7 @@ import com.khereba1.app.R
 import com.khereba1.app.data.*
 import kotlin.math.roundToInt
 
-private enum class DockPosition { RIGHT, LEFT, TOP, BOTTOM }
+private enum class DockPosition { INTEGRATED, RIGHT, LEFT, TOP, BOTTOM }
 
 private val PenColors = listOf(
     0xFF111827L,
@@ -194,9 +194,12 @@ fun EditorScreen(
             .background(canvasBackdrop)
     ) {
         // 1. SINGLE OR SPLIT CANVAS WORKSPACE (clears top HUD + tabs cleanly; expands 100% in fullscreen!)
+        val isIntegratedDock = dockPosition == DockPosition.INTEGRATED
         val workspaceTopPad = when {
             !uiVisible -> 0.dp
+            showTabsBar && isIntegratedDock -> 136.dp
             showTabsBar -> 90.dp
+            isIntegratedDock -> 102.dp
             else -> 54.dp
         }
         Box(
@@ -703,6 +706,105 @@ fun EditorScreen(
                             }
                         }
                     }
+
+                    // Integrated Horizontal Tools Row inside the unified Top HUD Bar!
+                    if (dockPosition == DockPosition.INTEGRATED) {
+                        HorizontalDivider(color = hudBorder.copy(alpha = 0.65f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            DockToolButton(tool == ToolType.PEN, Icons.Rounded.Edit, hudFg) {
+                                if (tool == ToolType.PEN) showStyleTray = !showStyleTray else { tool = ToolType.PEN; showStyleTray = false }
+                            }
+                            DockToolButton(tool == ToolType.HIGHLIGHTER, Icons.Rounded.Brush, hudFg) {
+                                if (tool == ToolType.HIGHLIGHTER) showStyleTray = !showStyleTray else { tool = ToolType.HIGHLIGHTER; showStyleTray = false }
+                            }
+                            DockToolButton(tool == ToolType.SHAPE, Icons.Rounded.Category, hudFg) {
+                                if (tool == ToolType.SHAPE) showStyleTray = !showStyleTray else { tool = ToolType.SHAPE; showStyleTray = false }
+                            }
+                            DockToolButton(tool == ToolType.TEXT, Icons.Rounded.TextFields, hudFg) {
+                                tool = ToolType.TEXT; showStyleTray = false
+                            }
+                            DockToolButton(tool == ToolType.LASSO, Icons.Rounded.Gesture, hudFg) {
+                                tool = ToolType.LASSO; showStyleTray = false
+                                Toast.makeText(context, context.getString(R.string.lasso_hint), Toast.LENGTH_SHORT).show()
+                            }
+                            DockToolButton(tool == ToolType.LASER, Icons.Rounded.Flare, hudFg) {
+                                if (tool == ToolType.LASER) showStyleTray = !showStyleTray else { tool = ToolType.LASER; showStyleTray = false }
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (tool == ToolType.ERASER) showStyleTray = !showStyleTray else { tool = ToolType.ERASER; showStyleTray = false }
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(if (tool == ToolType.ERASER) Color(0xFF14B8A6) else Color.Transparent)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_eraser),
+                                    contentDescription = null,
+                                    tint = if (tool == ToolType.ERASER) Color(0xFF042F2E) else hudFg,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            val indCol: Long? = when (tool) {
+                                ToolType.PEN, ToolType.SHAPE, ToolType.TEXT -> penColor
+                                ToolType.HIGHLIGHTER -> hlColor
+                                ToolType.LASER -> laserColor
+                                ToolType.ERASER, ToolType.LASSO -> null
+                            }
+                            if (indCol != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 4.dp)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(indCol))
+                                        .border(1.5.dp, hudFg.copy(alpha = 0.6f), CircleShape)
+                                        .clickable { if (tool != ToolType.TEXT) showStyleTray = !showStyleTray }
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    oneFingerDraw = !oneFingerDraw
+                                    val msg = if (oneFingerDraw) context.getString(R.string.mode_draw_one_finger)
+                                    else context.getString(R.string.mode_read_pan)
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(if (oneFingerDraw) activeChipBg else Color.Transparent)
+                            ) {
+                                Icon(
+                                    imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
+                                    contentDescription = null,
+                                    tint = if (oneFingerDraw) activeChipFg else hudMuted,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { wristGuardEnabled = !wristGuardEnabled },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(if (wristGuardEnabled) activeChipBg else Color.Transparent)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BackHand,
+                                    contentDescription = null,
+                                    tint = if (wristGuardEnabled) activeChipFg else hudMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -722,15 +824,18 @@ fun EditorScreen(
 
         // 4. FLEXIBLE PRO TOOL DOCK
         val dockAlignment = when (dockPosition) {
+            DockPosition.INTEGRATED -> Alignment.TopCenter
             DockPosition.RIGHT -> Alignment.CenterEnd
             DockPosition.LEFT -> Alignment.CenterStart
             DockPosition.TOP -> Alignment.TopCenter
             DockPosition.BOTTOM -> Alignment.BottomCenter
         }
-        val topDockOffsetDp = if (showTabsBar) 104.dp else 64.dp
+        val topDockOffsetDp = if (showTabsBar) 96.dp else 58.dp
+        val sideTopSafePad = if (showTabsBar) 94.dp else 56.dp
         val dockPaddingModifier = when (dockPosition) {
-            DockPosition.RIGHT -> Modifier.padding(end = 12.dp)
-            DockPosition.LEFT -> Modifier.padding(start = 12.dp)
+            DockPosition.INTEGRATED -> Modifier.statusBarsPadding().padding(top = if (showTabsBar) 142.dp else 108.dp)
+            DockPosition.RIGHT -> Modifier.statusBarsPadding().navigationBarsPadding().padding(top = sideTopSafePad, bottom = 10.dp, end = 10.dp)
+            DockPosition.LEFT -> Modifier.statusBarsPadding().navigationBarsPadding().padding(top = sideTopSafePad, bottom = 10.dp, start = 10.dp)
             DockPosition.TOP -> Modifier.statusBarsPadding().padding(top = topDockOffsetDp, start = 12.dp, end = 12.dp)
             DockPosition.BOTTOM -> Modifier.navigationBarsPadding().padding(
                 bottom = if (wristGuardEnabled) (wristGuardHeightDp + 26f).dp else 14.dp,
@@ -1011,7 +1116,10 @@ fun EditorScreen(
                 }
             }
 
-            if (isHorizontalDock) {
+            if (dockPosition == DockPosition.INTEGRATED) {
+                // Only show the Style Tray popover below the integrated top bar when requested!
+                styleTrayContent()
+            } else if (isHorizontalDock) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1052,7 +1160,9 @@ fun EditorScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 8.dp, horizontal = 6.dp)
                         ) {
                             dockItemsContent()
                         }
@@ -1243,6 +1353,7 @@ fun EditorScreen(
 
     if (showDockDialog) {
         val options = listOf(
+            DockPosition.INTEGRATED to R.string.dock_integrated,
             DockPosition.RIGHT to R.string.dock_right,
             DockPosition.LEFT to R.string.dock_left,
             DockPosition.TOP to R.string.dock_top,

@@ -80,7 +80,8 @@
     <string name="toolbar_layout">موضع وتثبيت شريط الأدوات</string>
     <string name="dock_right">يمين (عمودي)</string>
     <string name="dock_left">يسار (عمودي)</string>
-    <string name="dock_top">أعلى تحت الشريط (أفقي)</string>
+    <string name="dock_integrated">مدمج داخل الشريط العلوي</string>
+    <string name="dock_top">عائم بالأعلى (أفقي)</string>
     <string name="dock_bottom">أسفل الشاشة (أفقي)</string>
     <string name="dock_lock">تثبيت شريط الأدوات مكانه</string>
     <string name="zoom_box">صندوق الكتابة المكبّر</string>

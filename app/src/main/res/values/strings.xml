@@ -81,7 +81,8 @@
     <string name="toolbar_layout">Toolbar Position &amp; Lock</string>
     <string name="dock_right">Right (Vertical)</string>
     <string name="dock_left">Left (Vertical)</string>
-    <string name="dock_top">Top (Horizontal)</string>
+    <string name="dock_integrated">Integrated in Top Bar</string>
+    <string name="dock_top">Top Floating (Horizontal)</string>
     <string name="dock_bottom">Bottom (Horizontal)</string>
     <string name="dock_lock">Lock Toolbar Position</string>
     <string name="zoom_box">Zoom Box</string>

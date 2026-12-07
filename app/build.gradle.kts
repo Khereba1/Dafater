@@ -14,8 +14,8 @@ android {
         applicationId = "com.khereba1.dafater"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "2.3"
+        versionCode = 15
+        versionName = "2.4"
     }
 
     signingConfigs {

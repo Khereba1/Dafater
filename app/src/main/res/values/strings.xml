@@ -101,4 +101,6 @@
     <string name="temp_badge">Temp</string>
     <string name="edit_text_title">Edit Text Note</string>
     <string name="text_size_label">Text size: %1$d</string>
+    <string name="zoom_locked_msg">Zoom locked at %1$d%%</string>
+    <string name="zoom_unlocked_msg">Zoom unlocked</string>
 </resources>

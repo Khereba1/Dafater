@@ -52,13 +52,11 @@ class MainActivity : ComponentActivity() {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
                 if (activeNotebook != null) {
-                    controller.isAppearanceLightStatusBars = false
-                    controller.isAppearanceLightNavigationBars = false
                     controller.hide(WindowInsetsCompat.Type.systemBars())
                 } else {
-                    controller.isAppearanceLightStatusBars = !darkTheme
-                    controller.isAppearanceLightNavigationBars = !darkTheme
                     controller.show(WindowInsetsCompat.Type.systemBars())
                 }
             }
@@ -163,6 +161,18 @@ class MainActivity : ComponentActivity() {
                                 library = repo.loadLibrary()
                             }
                         },
+                        onBatchMoveNotebooks = { list, folderId ->
+                            scope.launch {
+                                list.forEach { nb -> repo.updateNotebook(nb.copy(folderId = folderId)) }
+                                library = repo.loadLibrary()
+                            }
+                        },
+                        onBatchDeleteNotebooks = { list ->
+                            scope.launch {
+                                list.forEach { nb -> repo.deleteNotebook(nb) }
+                                library = repo.loadLibrary()
+                            }
+                        },
                         onCreateFolder = { name ->
                             scope.launch {
                                 repo.createFolder(name)
@@ -180,6 +190,7 @@ class MainActivity : ComponentActivity() {
                     EditorScreen(
                         initialNotebook = openNb,
                         repo = repo,
+                        darkTheme = darkTheme,
                         onBack = {
                             activeNotebook = null
                             scope.launch { library = repo.loadLibrary() }

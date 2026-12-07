@@ -86,4 +86,6 @@
     <string name="zoom_box">صندوق الكتابة المكبّر</string>
     <string name="zoom_box_next_line">سطر جديد</string>
     <string name="zoom_box_prev_line">لأعلى</string>
+    <string name="selected_count">%1$d محدد</string>
+    <string name="delete_selected_q">متأكد من حذف %1$d دفتر محدد نهائيًا؟</string>
 </resources>

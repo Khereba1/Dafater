@@ -4,7 +4,10 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -49,7 +52,7 @@ private val CoverPalette = listOf(
 
 private enum class LibraryFilter { ALL, NOTES, PDFS }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     folders: List<Folder>,
@@ -65,6 +68,8 @@ fun LibraryScreen(
     onRenameNotebook: (Notebook, String) -> Unit,
     onMoveNotebook: (Notebook, String?) -> Unit,
     onDeleteNotebook: (Notebook) -> Unit,
+    onBatchMoveNotebooks: (List<Notebook>, String?) -> Unit,
+    onBatchDeleteNotebooks: (List<Notebook>) -> Unit,
     onCreateFolder: (String) -> Unit,
     onDeleteFolder: (String) -> Unit
 ) {
@@ -78,6 +83,14 @@ fun LibraryScreen(
     var pendingDelete by remember { mutableStateOf<Notebook?>(null) }
     var pendingRename by remember { mutableStateOf<Notebook?>(null) }
     var pendingMove by remember { mutableStateOf<Notebook?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchMove by remember { mutableStateOf(false) }
+    var showBatchDelete by remember { mutableStateOf(false) }
+    val inSelectionMode = selectedIds.isNotEmpty()
+
+    BackHandler(enabled = inSelectionMode) {
+        selectedIds = emptySet()
+    }
 
     val filtered = remember(notebooks, searchQuery, filter, selectedFolderId) {
         notebooks.filter { nb ->
@@ -95,39 +108,72 @@ fun LibraryScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
+            if (inSelectionMode) {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { selectedIds = emptySet() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = null)
+                        }
+                    },
+                    title = {
                         Text(
-                            text = stringResource(R.string.library_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
+                            text = stringResource(R.string.selected_count, selectedIds.size),
+                            fontWeight = FontWeight.SemiBold
                         )
-                        Text(
-                            text = stringResource(R.string.library_subtitle),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showFolderDialog = true }) {
-                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = null)
-                    }
-                    IconButton(onClick = onToggleTheme) {
-                        Icon(
-                            imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = null
-                        )
-                    }
-                    IconButton(onClick = { showSettingsDialog = true }) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            selectedIds = if (selectedIds.size == filtered.size) emptySet()
+                            else filtered.map { it.id }.toSet()
+                        }) {
+                            Icon(Icons.Rounded.SelectAll, contentDescription = null)
+                        }
+                        IconButton(onClick = { showBatchMove = true }) {
+                            Icon(Icons.Rounded.DriveFileMove, contentDescription = null)
+                        }
+                        IconButton(onClick = { showBatchDelete = true }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
                 )
-            )
+            } else {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.library_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = stringResource(R.string.library_subtitle),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showFolderDialog = true }) {
+                            Icon(Icons.Rounded.CreateNewFolder, contentDescription = null)
+                        }
+                        IconButton(onClick = onToggleTheme) {
+                            Icon(
+                                imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = null
+                            )
+                        }
+                        IconButton(onClick = { showSettingsDialog = true }) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
+                )
+            }
         },
         floatingActionButton = {
             Row(
@@ -261,10 +307,22 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(filtered, key = { it.id }) { nb ->
+                        val isSel = nb.id in selectedIds
                         NotebookBookCard(
                             notebook = nb,
+                            selected = isSel,
+                            inSelectionMode = inSelectionMode,
                             onLoadPdfCover = onLoadPdfCover,
-                            onClick = { onOpenNotebook(nb) },
+                            onClick = {
+                                if (inSelectionMode) {
+                                    selectedIds = if (isSel) selectedIds - nb.id else selectedIds + nb.id
+                                } else {
+                                    onOpenNotebook(nb)
+                                }
+                            },
+                            onLongClick = {
+                                selectedIds = if (isSel) selectedIds - nb.id else selectedIds + nb.id
+                            },
                             onRename = { pendingRename = nb },
                             onMove = { pendingMove = nb },
                             onDelete = { pendingDelete = nb }
@@ -375,6 +433,63 @@ fun LibraryScreen(
         )
     }
 
+    if (showBatchMove) {
+        val chosen = notebooks.filter { it.id in selectedIds }
+        AlertDialog(
+            onDismissRequest = { showBatchMove = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.move_to_folder)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            onBatchMoveNotebooks(chosen, null)
+                            selectedIds = emptySet()
+                            showBatchMove = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.no_folder)) }
+                    folders.forEach { f ->
+                        FilledTonalButton(
+                            onClick = {
+                                onBatchMoveNotebooks(chosen, f.id)
+                                selectedIds = emptySet()
+                                showBatchMove = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(f.name) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showBatchMove = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+
+    if (showBatchDelete) {
+        val chosen = notebooks.filter { it.id in selectedIds }
+        AlertDialog(
+            onDismissRequest = { showBatchDelete = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.delete)) },
+            text = { Text(stringResource(R.string.delete_selected_q, chosen.size)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onBatchDeleteNotebooks(chosen)
+                    selectedIds = emptySet()
+                    showBatchDelete = false
+                }) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDelete = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+
     pendingDelete?.let { nb ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -400,11 +515,15 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NotebookBookCard(
     notebook: Notebook,
+    selected: Boolean,
+    inSelectionMode: Boolean,
     onLoadPdfCover: suspend (Notebook) -> Bitmap?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit
@@ -422,7 +541,7 @@ private fun NotebookBookCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(
             modifier = Modifier
@@ -431,9 +550,9 @@ private fun NotebookBookCard(
                 .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp))
                 .background(Color(notebook.coverColorArgb))
                 .border(
-                    1.dp,
-                    Color.White.copy(alpha = 0.08f),
-                    RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp)
+                    width = if (selected) 2.5.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 16.dp, bottomEnd = 16.dp)
                 )
         ) {
             val coverBmp = pdfCover
@@ -485,21 +604,42 @@ private fun NotebookBookCard(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp)
+                    .padding(6.dp)
             ) {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (coverBmp != null) Color.Black.copy(alpha = 0.42f) else Color.Transparent)
-                ) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(19.dp)
-                    )
+                if (inSelectionMode) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f))
+                            .border(1.5.dp, Color.White, CircleShape)
+                    ) {
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = if (coverBmp != null) 0.42f else 0.18f))
+                            .clickable { menuExpanded = true }
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(

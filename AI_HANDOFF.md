@@ -4,13 +4,13 @@ Paste this file together with the project zip when asking an AI to change the ap
 The family-wide rules are in STANDARD.md (ask the owner to attach it if missing).
 
 ## What this is
-Dafater (v1.9) is a full-screen, offline-first Android tablet note-taking and PDF annotation app (inspired by Jnotes / Goodnotes).
+Dafater (v2.0) is a full-screen, offline-first Android tablet note-taking and PDF annotation app (inspired by Jnotes / Goodnotes).
 Key features:
 - Supports **Android 8.0+ (`minSdk 26`)**: uses `BlendMode.MULTIPLY` on Android 10+ and `PorterDuffXfermode(MULTIPLY)` on Android 8–9 seamlessly.
 - Ultra-sharp tablet PDF rendering (`2400px` full page + `FILTER_BITMAP_FLAG` + `3000px` Matrix zoom tiles + 4-page LRU prefetch cache).
 - Smart gestures: Outer margins = 1-finger page-flip zone (no draw/zoom); 2-finger Intent Lock (`PAGE_SWIPE` vs `ZOOM_PAN`); configurable Page Flip Direction (`LTR` / `RTL`) in both Settings and Editor `⋮` menu.
 - Flexible Lockable Pro Tool Dock (Right/Left/Top/Bottom + clean minimal lock/drag handle + smart active color indicator for Pen/HL/Laser).
-- Real PDF Page-1 Cover Thumbnails (`thumbs/<id>.jpg`) in Library grid + Full Pro Toolset: 8 Pen colors + 8 Highlighter colors, Shapes (with partial touch-spot erasing!), Text Notes, Lasso (move/resize/recolor/duplicate/delete), 3-mode Multi-Color Laser (Quick Trail, Multi-Stroke Explain with 2s idle clear, Dot Only), Smart Eraser (default: Partial Touch-Spot + Whole Stroke + Highlighter-Only + Size Slider + Hold-to-Erase in Pen/Highlighter/Shapes).
+- Real PDF Page-1 Cover Thumbnails (`thumbs/<id>.jpg`) + Long-press Multi-Select (batch move/delete) in Library + Full Light/Dark theme inside both Library and Editor + Full Pro Toolset: 8 Pen colors + 8 Highlighter colors, Shapes (with partial touch-spot erasing!), Text Notes, Lasso (move/resize/recolor/duplicate/delete), 3-mode Multi-Color Laser (Quick Trail, Multi-Stroke Explain with 2s idle clear, Dot Only), Smart Eraser (default: Partial Touch-Spot + Whole Stroke + Highlighter-Only + Size Slider + Hold-to-Erase in Pen/Highlighter/Shapes).
 
 Android app, Kotlin + Jetpack Compose Material 3. Source package `com.khereba1.app`, applicationId `com.khereba1.dafater`.
 minSdk 26, targetSdk 34, compileSdk 35. UI languages: Arabic + English. Developer: Khereba1. No INTERNET permission.

@@ -83,6 +83,7 @@ private val LaserColors = listOf(
 fun EditorScreen(
     initialNotebook: Notebook,
     repo: NotebookRepository,
+    darkTheme: Boolean,
     onBack: () -> Unit,
     onExportPdf: (Notebook) -> Unit
 ) {
@@ -199,17 +200,21 @@ fun EditorScreen(
     val colorsList = if (tool == ToolType.HIGHLIGHTER) HighlightColors else PenColors
     val wristGuardPx = with(density) { if (wristGuardEnabled) wristGuardHeightDp.dp.toPx() else 0f }
 
-    val hudBg = Color(0xFF131C21).copy(alpha = 0.95f)
-    val hudFg = Color(0xFFE2E8F0)
-    val hudMuted = Color(0xFF64748B)
-    val hudBorder = Color(0xFF283640)
+    val canvasBackdrop = if (darkTheme) Color(0xFF0A0F12) else Color(0xFFE3E8EE)
+    val hudBg = if (darkTheme) Color(0xFF131C21).copy(alpha = 0.95f) else Color(0xFFFFFFFF).copy(alpha = 0.96f)
+    val hudChipBg = if (darkTheme) Color(0xFF1E293B) else Color(0xFFF1F5F9)
+    val hudFg = if (darkTheme) Color(0xFFE2E8F0) else Color(0xFF0F172A)
+    val hudMuted = if (darkTheme) Color(0xFF64748B) else Color(0xFF94A3B8)
+    val hudBorder = if (darkTheme) Color(0xFF283640) else Color(0xFFCBD5E1)
+    val activeChipBg = if (darkTheme) Color(0xFF115E59) else Color(0xFFCCFBF1)
+    val activeChipFg = if (darkTheme) Color(0xFFCCFBF1) else Color(0xFF0F766E)
 
     val isHorizontalDock = dockPosition == DockPosition.TOP || dockPosition == DockPosition.BOTTOM
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0F12))
+            .background(canvasBackdrop)
     ) {
         // 1. FULL-SCREEN RAZOR-SHARP CANVAS
         AndroidView(
@@ -353,7 +358,7 @@ fun EditorScreen(
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF1E293B),
+                        color = hudChipBg,
                         contentColor = hudFg,
                         modifier = Modifier.clickable { showPageStrip = !showPageStrip }
                     ) {
@@ -775,12 +780,12 @@ fun EditorScreen(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (oneFingerDraw) Color(0xFF115E59) else Color.Transparent)
+                        .background(if (oneFingerDraw) activeChipBg else Color.Transparent)
                 ) {
                     Icon(
                         imageVector = if (oneFingerDraw) Icons.Rounded.TouchApp else Icons.Rounded.PanTool,
                         contentDescription = null,
-                        tint = if (oneFingerDraw) Color(0xFFCCFBF1) else hudMuted,
+                        tint = if (oneFingerDraw) activeChipFg else hudMuted,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -790,12 +795,12 @@ fun EditorScreen(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (wristGuardEnabled) Color(0xFF115E59) else Color.Transparent)
+                        .background(if (wristGuardEnabled) activeChipBg else Color.Transparent)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.BackHand,
                         contentDescription = null,
-                        tint = if (wristGuardEnabled) Color(0xFFCCFBF1) else hudMuted,
+                        tint = if (wristGuardEnabled) activeChipFg else hudMuted,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -960,7 +965,7 @@ fun EditorScreen(
                             val isSel = idx == pageIdx
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isSel) Color(0xFF14B8A6) else Color(0xFF1E293B),
+                                color = if (isSel) Color(0xFF14B8A6) else hudChipBg,
                                 contentColor = if (isSel) Color(0xFF042F2E) else hudFg,
                                 modifier = Modifier.clickable { pageIdx = idx }
                             ) {

@@ -87,4 +87,6 @@
     <string name="zoom_box">Zoom Box</string>
     <string name="zoom_box_next_line">Next line</string>
     <string name="zoom_box_prev_line">Up</string>
+    <string name="selected_count">%1$d selected</string>
+    <string name="delete_selected_q">Delete %1$d selected notebooks permanently?</string>
 </resources>

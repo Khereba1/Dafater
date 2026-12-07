@@ -11,7 +11,7 @@ writing code, and say honestly what you did not verify.
 
 ## 1. The app
 
-- **Name:** Dafater (دفاتر) · **version 2.5** (`versionCode 16`)
+- **Name:** Dafater (دفاتر) · **version 2.5.1** (`versionCode 17`)
 - **applicationId:** `com.khereba1.dafater` · **source namespace:** `com.khereba1.app`
 - **SDK:** minSdk 26 (Android 8.0), targetSdk 34, compileSdk 35
 - **Languages:** Arabic + English, RTL supported
@@ -157,8 +157,9 @@ notebook to PDF and open the file. If something crashes, `filesDir/app.log` has 
 
 ## 8. Current state
 
-- Version 2.5 is the newest work. The last push (`v2.5`) **failed in CI at the Gradle build step**,
-  so the APK on the `latest` release is still v2.4. The job died after 44 seconds, which points at
-  a compile error in the newest changes rather than at the environment. When you next touch this
-  project, ask for the `e: ` lines from that failed run first.
+- Version 2.5.1 (`versionCode 17`) is the newest work. The earlier push `v2.5` **failed in CI at the
+  Gradle build step** (the job died after 44 seconds, which pointed at a compile error in the newest
+  changes), and 2.5.1 came after it. This file does not record whether the 2.5.1 build succeeded:
+  look at which version the `latest` release holds. If the newest Actions run failed, ask the owner
+  for the `e: ` lines first and fix only those.
 - The app is in daily use on the owner's tablet, so treat every change as a change to live data.

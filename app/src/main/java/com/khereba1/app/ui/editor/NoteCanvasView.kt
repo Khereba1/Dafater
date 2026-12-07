@@ -286,7 +286,7 @@ class NoteCanvasView(context: Context) : View(context) {
     }
 
     fun scaleSelectedStrokes(factor: Float) {
-        if (selectedIndices.isEmpty()) return
+        if (selectedIndices.isEmpty() && selectedTextIndices.isEmpty()) return
         val normBox = selectionNormBounds() ?: return
         val cx = normBox.centerX()
         val cy = normBox.centerY()
@@ -303,22 +303,34 @@ class NoteCanvasView(context: Context) : View(context) {
                 }
             )
         }
+        for (idx in selectedTextIndices) {
+            val note = texts.getOrNull(idx) ?: continue
+            texts[idx] = note.copy(
+                x = (cx + (note.x - cx) * f).coerceIn(0f, 0.95f),
+                y = (cy + (note.y - cy) * f).coerceIn(0.02f, 0.98f),
+                sizeSp = (note.sizeSp * f).coerceIn(14f, 84f)
+            )
+        }
         invalidate()
         emitChanged()
     }
 
     fun recolorSelectedStrokes(newColorArgb: Long) {
-        if (selectedIndices.isEmpty()) return
+        if (selectedIndices.isEmpty() && selectedTextIndices.isEmpty()) return
         for (idx in selectedIndices) {
             val st = strokes.getOrNull(idx) ?: continue
             strokes[idx] = st.copy(colorArgb = newColorArgb)
+        }
+        for (idx in selectedTextIndices) {
+            val note = texts.getOrNull(idx) ?: continue
+            texts[idx] = note.copy(colorArgb = newColorArgb)
         }
         invalidate()
         emitChanged()
     }
 
     fun duplicateSelectedStrokes() {
-        if (selectedIndices.isEmpty()) return
+        if (selectedIndices.isEmpty() && selectedTextIndices.isEmpty()) return
         val newIndices = mutableSetOf<Int>()
         for (idx in selectedIndices.sorted()) {
             val st = strokes.getOrNull(idx) ?: continue
@@ -330,17 +342,30 @@ class NoteCanvasView(context: Context) : View(context) {
             strokes.add(copy)
             newIndices.add(strokes.lastIndex)
         }
+        val newTextIndices = mutableSetOf<Int>()
+        for (idx in selectedTextIndices.sorted()) {
+            val note = texts.getOrNull(idx) ?: continue
+            val copy = note.copy(
+                id = java.util.UUID.randomUUID().toString(),
+                x = (note.x + 0.03f).coerceIn(0f, 0.95f),
+                y = (note.y + 0.03f).coerceIn(0.02f, 0.98f)
+            )
+            texts.add(copy)
+            newTextIndices.add(texts.lastIndex)
+        }
         selectedIndices.clear()
         selectedIndices.addAll(newIndices)
-        onSelectionChanged?.invoke(selectedIndices.size)
+        selectedTextIndices.clear()
+        selectedTextIndices.addAll(newTextIndices)
+        onSelectionChanged?.invoke(selectedIndices.size + selectedTextIndices.size)
         invalidate()
         emitChanged()
     }
 
     fun deleteSelectedStrokes() {
-        if (selectedIndices.isEmpty()) return
-        val kept = strokes.filterIndexed { idx, _ -> idx !in selectedIndices }
-        strokes = kept.toMutableList()
+        if (selectedIndices.isEmpty() && selectedTextIndices.isEmpty()) return
+        strokes = strokes.filterIndexed { idx, _ -> idx !in selectedIndices }.toMutableList()
+        texts = texts.filterIndexed { idx, _ -> idx !in selectedTextIndices }.toMutableList()
         selectedIndices.clear()
         selectedTextIndices.clear()
         onSelectionChanged?.invoke(0)
@@ -350,9 +375,21 @@ class NoteCanvasView(context: Context) : View(context) {
 
     fun clearSelection() {
         selectedIndices.clear()
+        selectedTextIndices.clear()
         lassoPolygon.clear()
         onSelectionChanged?.invoke(0)
         invalidate()
+    }
+
+    private fun textNormBounds(note: TextAnnotation): RectF {
+        val lines = note.text.lines()
+        val maxChars = (lines.maxOfOrNull { it.length } ?: 1).coerceAtLeast(2)
+        val charW = (note.sizeSp * 0.56f) / PaperTemplateRenderer.LOGICAL_WIDTH
+        val lineH = (note.sizeSp * 1.32f) / (PaperTemplateRenderer.LOGICAL_WIDTH * pageAspect)
+        val w = (maxChars * charW).coerceIn(0.05f, 0.85f)
+        val top = (note.y - lineH * 0.85f).coerceIn(0f, 1f)
+        val bottom = (note.y + (lines.size - 1) * lineH + lineH * 0.3f).coerceIn(0f, 1f)
+        return RectF(note.x.coerceIn(0f, 1f), top, (note.x + w).coerceIn(0f, 1f), bottom)
     }
 
     fun resetZoom() {

@@ -1,0 +1,11 @@
+<svg class="icon" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Daftar">
+  <defs><linearGradient id="ic-bg-dafater" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#27847C"/><stop offset="1" stop-color="#0F766E"/></linearGradient></defs>
+  <rect width="108" height="108" fill="url(#ic-bg-dafater)"/>
+  <path d="M36,28 L64,28 L74,38 L74,75 C74,78.3 71.3,81 68,81 L36,81 C32.7,81 30,78.3 30,75 L30,34 C30,30.7 32.7,28 36,28 Z" fill="#FFFFFF"/>
+  <path d="M64,28 L64,35 C64,36.7 65.3,38 67,38 L74,38 Z" fill="#99F6E4"/>
+  <path d="M38,43 L65,43 L65,46 L38,46 Z M38,52 L61,52 L61,55 L38,55 Z M38,61 L53,61 L53,64 L38,64 Z" fill="#CBD5E1"/>
+  <path d="M38,71 C43,66.5 48,74 54,68.5" fill="none" stroke="#0F766E" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M56.5,67.5 L73.5,50.5 C75.1,48.9 77.7,48.9 79.3,50.5 L80.5,51.7 C82.1,53.3 82.1,55.9 80.5,57.5 L63.5,74.5 Z" fill="#0F172A"/>
+  <path d="M70,54 L72.8,51.2 L79.8,58.2 L77,61 Z" fill="#2DD4BF"/>
+  <path d="M56.5,67.5 L63.5,74.5 L53.5,77.5 Z" fill="#14B8A6"/>
+</svg>

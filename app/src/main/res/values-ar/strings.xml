@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">دفاتر</string>
+    <string name="app_name">دفتر</string>
     <string name="developer_label">المطوّر</string>
-    <string name="library_title">دفاتر</string>
+    <string name="library_title">دفتر</string>
     <string name="library_subtitle">دفاترك وملفات الـ PDF</string>
     <string name="new_notebook">دفتر جديد</string>
     <string name="import_pdf">استيراد PDF</string>
@@ -100,6 +100,4 @@
     <string name="temp_badge">مؤقت</string>
     <string name="edit_text_title">تعديل النص</string>
     <string name="text_size_label">حجم الخط: %1$d</string>
-    <string name="zoom_locked_msg">تم تثبيت الزوم على %1$d%%</string>
-    <string name="zoom_unlocked_msg">تم فك تثبيت الزوم</string>
 </resources>

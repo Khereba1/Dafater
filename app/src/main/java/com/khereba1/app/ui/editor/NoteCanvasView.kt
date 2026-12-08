@@ -74,6 +74,7 @@ class NoteCanvasView(context: Context) : View(context) {
     var onTextTap: ((normX: Float, normY: Float) -> Unit)? = null
     var onEditTextTap: ((TextAnnotation) -> Unit)? = null
     var onSelectionChanged: ((count: Int) -> Unit)? = null
+    var onCanvasTouchStart: (() -> Unit)? = null
 
     private var pageAspect: Float = PaperTemplateRenderer.A4_RATIO
     private var template: PaperTemplate = PaperTemplate.RULED
@@ -736,6 +737,8 @@ class NoteCanvasView(context: Context) : View(context) {
                     return true
                 }
 
+                onCanvasTouchStart?.invoke()
+
                 // Touch OUTSIDE the page frame -> Dedicated 1-finger page-flip zone (NEVER zooms, NEVER draws!)
                 if (!isInsidePageFrame(event.getX(0), event.getY(0))) {
                     marginSwipePointerId = actionPid
@@ -754,6 +757,8 @@ class NoteCanvasView(context: Context) : View(context) {
                     ignoredPalmIds.add(actionPid)
                     return true
                 }
+
+                onCanvasTouchStart?.invoke()
 
                 // If currently in an outer-margin swipe, ignore extra fingers (margins never zoom!)
                 if (marginSwipePointerId != MotionEvent.INVALID_POINTER_ID) {

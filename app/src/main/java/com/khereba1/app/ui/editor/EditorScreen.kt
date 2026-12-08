@@ -235,6 +235,7 @@ fun EditorScreen(
                 darkTheme = darkTheme,
                 onActivate = { activePane = 0 },
                 onNotebookUpdated = onNotebookUpdated,
+                onCanvasTouchStart = { if (showStyleTray) showStyleTray = false },
                 onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                 modifier = Modifier.fillMaxSize()
             )
@@ -252,7 +253,8 @@ fun EditorScreen(
                     darkTheme = darkTheme,
                     onActivate = { activePane = 0 },
                     onNotebookUpdated = onNotebookUpdated,
-                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
+                    onCanvasTouchStart = { if (showStyleTray) showStyleTray = false },
+                onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxHeight()
                         .weight(splitRatio)
@@ -295,7 +297,8 @@ fun EditorScreen(
                         splitNotebook = null
                         activePane = 0
                     },
-                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
+                    onCanvasTouchStart = { if (showStyleTray) showStyleTray = false },
+                onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxHeight()
                         .weight(1f - splitRatio)
@@ -315,7 +318,8 @@ fun EditorScreen(
                     darkTheme = darkTheme,
                     onActivate = { activePane = 0 },
                     onNotebookUpdated = onNotebookUpdated,
-                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
+                    onCanvasTouchStart = { if (showStyleTray) showStyleTray = false },
+                onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(splitRatio)
@@ -358,7 +362,8 @@ fun EditorScreen(
                         splitNotebook = null
                         activePane = 0
                     },
-                    onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
+                    onCanvasTouchStart = { if (showStyleTray) showStyleTray = false },
+                onRequestTextDialog = { ex, onSave, onDel -> textDialogRequest = TextDialogRequest(ex, onSave, onDel) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f - splitRatio)
@@ -991,17 +996,24 @@ fun EditorScreen(
                                         LaserColors.forEach { c ->
                                             val sel = laserColor == c
                                             Box(
+                                                contentAlignment = Alignment.Center,
                                                 modifier = Modifier
-                                                    .size(if (sel) 26.dp else 22.dp)
+                                                    .size(30.dp)
                                                     .clip(CircleShape)
-                                                    .background(Color(c))
-                                                    .border(
-                                                        width = if (sel) 2.5.dp else 1.dp,
-                                                        color = if (sel) Color.White else Color.Gray.copy(alpha = 0.5f),
-                                                        shape = CircleShape
-                                                    )
                                                     .clickable { laserColor = c }
-                                            )
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(if (sel) 26.dp else 22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(c))
+                                                        .border(
+                                                            width = if (sel) 2.5.dp else 1.dp,
+                                                            color = if (sel) Color.White else Color.Gray.copy(alpha = 0.5f),
+                                                            shape = CircleShape
+                                                        )
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1015,17 +1027,24 @@ fun EditorScreen(
                                             rowColors.forEach { c ->
                                                 val sel = textColor == c
                                                 Box(
+                                                    contentAlignment = Alignment.Center,
                                                     modifier = Modifier
-                                                        .size(if (sel) 28.dp else 24.dp)
+                                                        .size(32.dp)
                                                         .clip(CircleShape)
-                                                        .background(Color(c))
-                                                        .border(
-                                                            width = if (sel) 2.5.dp else 1.dp,
-                                                            color = if (sel) Color(0xFF14B8A6) else Color.Gray.copy(alpha = 0.5f),
-                                                            shape = CircleShape
-                                                        )
                                                         .clickable { textColor = c }
-                                                )
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(if (sel) 28.dp else 24.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(c))
+                                                            .border(
+                                                                width = if (sel) 2.5.dp else 1.dp,
+                                                                color = if (sel) Color(0xFF14B8A6) else Color.Gray.copy(alpha = 0.5f),
+                                                                shape = CircleShape
+                                                            )
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1062,19 +1081,26 @@ fun EditorScreen(
                                             rowColors.forEach { c ->
                                                 val sel = activeColor == c
                                                 Box(
+                                                    contentAlignment = Alignment.Center,
                                                     modifier = Modifier
-                                                        .size(if (sel) 28.dp else 24.dp)
+                                                        .size(32.dp)
                                                         .clip(CircleShape)
-                                                        .background(Color(c))
-                                                        .border(
-                                                            width = if (sel) 2.5.dp else 1.dp,
-                                                            color = if (sel) Color(0xFF14B8A6) else Color.Gray.copy(alpha = 0.5f),
-                                                            shape = CircleShape
-                                                        )
                                                         .clickable {
                                                             if (tool == ToolType.HIGHLIGHTER) hlColor = c else penColor = c
                                                         }
-                                                )
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(if (sel) 28.dp else 24.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(c))
+                                                            .border(
+                                                                width = if (sel) 2.5.dp else 1.dp,
+                                                                color = if (sel) Color(0xFF14B8A6) else Color.Gray.copy(alpha = 0.5f),
+                                                                shape = CircleShape
+                                                            )
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1517,17 +1543,24 @@ fun EditorScreen(
                         PenColors.take(7).forEach { c ->
                             val sel = dlgColor == c
                             Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(if (sel) 26.dp else 22.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
-                                    .background(Color(c))
-                                    .border(
-                                        width = if (sel) 2.5.dp else 1.dp,
-                                        color = if (sel) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
-                                        shape = CircleShape
-                                    )
                                     .clickable { dlgColor = c }
-                            )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (sel) 26.dp else 22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(c))
+                                        .border(
+                                            width = if (sel) 2.5.dp else 1.dp,
+                                            color = if (sel) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
                         }
                     }
                     // Font size slider inside Add/Edit Text dialog

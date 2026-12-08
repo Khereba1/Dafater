@@ -82,6 +82,7 @@ fun NotebookPane(
     onActivate: () -> Unit,
     onNotebookUpdated: (Notebook) -> Unit,
     onCloseSplitPane: (() -> Unit)? = null,
+    onCanvasTouchStart: () -> Unit = {},
     onRequestTextDialog: (existing: TextAnnotation?, onSave: (text: String, color: Long, sizeSp: Float) -> Unit, onDelete: (() -> Unit)?) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -257,6 +258,7 @@ fun NotebookPane(
                     view.wristGuardHeightPx = if (isActivePane || !isSplitMode) settings.wristGuardPx else 0f
                     view.onZoomChanged = { z -> controller.zoomScale = z }
                     view.onSelectionChanged = { c -> controller.selectedCount = c }
+                    view.onCanvasTouchStart = onCanvasTouchStart
                     view.onTextTap = { nx, ny ->
                         onActivate()
                         onRequestTextDialog(

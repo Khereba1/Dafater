@@ -11,7 +11,7 @@ writing code, and say honestly what you did not verify.
 
 ## 1. The app
 
-- **Name:** Daftar (دفتر) · **version 2.6.1** (`versionCode 19`)
+- **Name:** Daftar (دفتر) · **version 2.6.2** (`versionCode 20`)
 - **applicationId:** `com.khereba1.dafater` · **source namespace:** `com.khereba1.app`
   *(Note: the repo and display name were renamed from Dafater to Daftar, but `applicationId`,
   `dafater_data`, `dafater_prefs`, and `dafater_temp` intentionally keep the old `dafater` prefix
@@ -220,10 +220,10 @@ the file. If something crashes, `filesDir/app.log` has the app's own log.
 
 ## 9. Current state
 
-- **Version 2.6.1 (`versionCode 19`)** is the newest release-ready state: includes all `v2.6`
-  navigation/zoom improvements (two-finger pinch deadzone, zoomed edge-overscroll page flip,
-  long-press Zoom Lock), the `Daftar (دفتر)` display/repo rename, and this complete 9-section
-  handoff with `How it works`.
+- **Version 2.6.2 (`versionCode 20`)** is the newest release-ready state: includes fixed-slot
+  color swatches (no row wobble), auto-dismissing tool style tray on canvas touch, all `v2.6`
+  navigation/zoom improvements (pinch deadzone, zoomed edge-overscroll page flip, long-press
+  Zoom Lock), the `Daftar (دفتر)` display/repo rename, and this complete 9-section handoff.
 - The repo was renamed from `Dafater` to `Daftar` on 7 Dec 2026; successful builds publish the APK
   as **`Daftar.apk`** under `github.com/Khereba1/Daftar/releases/tag/latest`.
 - The app is in daily use on the owner's tablet, so treat every change as a change to live data.
